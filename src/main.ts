@@ -2,12 +2,12 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 
 // ===== 舞台の寸法（設定から決まる） =====
-type Settings = { bamiX: number; bamiZ: number; spacingCm: number }
-const DEFAULT_SETTINGS: Settings = { bamiX: 13, bamiZ: 7, spacingCm: 100 }
+type Settings = { maxX: number; maxZ: number; spacingCm: number }
+const DEFAULT_SETTINGS: Settings = { maxX: 6, maxZ: 3, spacingCm: 100 }
 let activeSettings: Settings = { ...DEFAULT_SETTINGS }
 const spacingM = () => activeSettings.spacingCm / 100
-const stageW = () => (activeSettings.bamiX - 1) * spacingM() // 横幅（m）
-const stageD = () => (activeSettings.bamiZ - 1) * spacingM() // 奥行き（m）
+const stageW = () => 2 * activeSettings.maxX * spacingM() // 横幅（m）：0からmaxX番まで両側
+const stageD = () => 2 * activeSettings.maxZ * spacingM() // 奥行き（m）
 
 const COLORS = [
   '#e5484d', '#f76b15', '#ffc53d', '#46a758', '#12a594',
@@ -60,7 +60,17 @@ function loadState(): State {
     if (!Array.isArray(parsed.durations) || parsed.durations.length !== parsed.formations.length) {
       parsed.durations = parsed.formations.map(() => 8)
     }
-    if (!parsed.settings) parsed.settings = { ...DEFAULT_SETTINGS }
+    if (!parsed.settings) {
+      parsed.settings = { ...DEFAULT_SETTINGS }
+    } else if ('bamiX' in parsed.settings) {
+      // 旧形式（バミの本数）→ 新形式（0からの最大番号）へ変換
+      const old = parsed.settings as unknown as { bamiX: number; bamiZ: number; spacingCm: number }
+      parsed.settings = {
+        maxX: (old.bamiX - 1) / 2,
+        maxZ: (old.bamiZ - 1) / 2,
+        spacingCm: old.spacingCm,
+      }
+    }
     if (!Array.isArray(parsed.presets)) parsed.presets = []
     activeSettings = parsed.settings
     return parsed
@@ -176,8 +186,7 @@ function drawEditor() {
   ectx.fillStyle = 'rgba(255,255,255,0.65)'
   ectx.font = '11px sans-serif'
   ectx.textAlign = 'center'
-  const halfCount = (activeSettings.bamiX - 1) / 2
-  for (let i = -halfCount; i <= halfCount; i++) {
+  for (let i = -activeSettings.maxX; i <= activeSettings.maxX; i++) {
     const { px } = toPx({ x: i * sp, z: 0 })
     ectx.fillText(String(i), px, cssH - 6)
   }
@@ -411,8 +420,8 @@ const setBamiZ = $<HTMLInputElement>('set-bami-z')
 const setSpacing = $<HTMLInputElement>('set-spacing')
 
 function syncSettingsInputs() {
-  setBamiX.value = String(state.settings.bamiX)
-  setBamiZ.value = String(state.settings.bamiZ)
+  setBamiX.value = String(state.settings.maxX)
+  setBamiZ.value = String(state.settings.maxZ)
   setSpacing.value = String(state.settings.spacingCm)
 }
 
@@ -421,13 +430,8 @@ menuBtn.addEventListener('click', () => {
 })
 
 function applySettings() {
-  const odd = (v: number, min: number, max: number) => {
-    let n = clamp(Math.round(v) || min, min, max)
-    if (n % 2 === 0) n += 1
-    return Math.min(n, max)
-  }
-  state.settings.bamiX = odd(Number(setBamiX.value), 5, 25)
-  state.settings.bamiZ = odd(Number(setBamiZ.value), 3, 15)
+  state.settings.maxX = clamp(Math.round(Number(setBamiX.value) || 6), 1, 15)
+  state.settings.maxZ = clamp(Math.round(Number(setBamiZ.value) || 3), 1, 8)
   state.settings.spacingCm = clamp(Math.round(Number(setSpacing.value) || 100), 50, 200)
   activeSettings = state.settings
   syncSettingsInputs()
@@ -543,8 +547,7 @@ function makeFloorTexture(): THREE.CanvasTexture {
   g.fillStyle = 'rgba(255,255,255,0.7)'
   g.font = '22px sans-serif'
   g.textAlign = 'center'
-  const halfCount = (activeSettings.bamiX - 1) / 2
-  for (let i = -halfCount; i <= halfCount; i++) {
+  for (let i = -activeSettings.maxX; i <= activeSettings.maxX; i++) {
     g.fillText(String(i), (i * sp + W / 2) * sx, H - 10)
   }
   const tex = new THREE.CanvasTexture(cv)
