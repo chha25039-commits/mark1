@@ -142,7 +142,9 @@ button:hover {
   color: #888;
 }
 
-#bpm-input {
+#bpm-input,
+#len-input,
+#offset-input {
   width: 64px;
   font-size: 14px;
   padding: 4px 6px;

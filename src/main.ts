@@ -15,6 +15,7 @@ type Pos = { x: number; z: number }
 type State = {
   dancerCount: number
   formations: Pos[][]
+  durations: number[] // フォーメーションごとの長さ（カウント）
   current: number
 }
 
@@ -36,6 +37,7 @@ function defaultState(): State {
   return {
     dancerCount: 6,
     formations: [linePositions(6), veePositions(6)],
+    durations: [8, 8],
     current: 0,
   }
 }
@@ -46,6 +48,9 @@ function loadState(): State {
     if (!raw) return defaultState()
     const parsed = JSON.parse(raw) as State
     if (!parsed.formations?.length || !parsed.dancerCount) return defaultState()
+    if (!Array.isArray(parsed.durations) || parsed.durations.length !== parsed.formations.length) {
+      parsed.durations = parsed.formations.map(() => 8)
+    }
     return parsed
   } catch {
     return defaultState()
@@ -73,6 +78,22 @@ const modeEditBtn = $<HTMLButtonElement>('mode-edit')
 const modeViewBtn = $<HTMLButtonElement>('mode-view')
 const tabsEl = $('formation-tabs')
 const dancerCountEl = $('dancer-count')
+const lenInput = $<HTMLInputElement>('len-input')
+const lenInfo = $('len-info')
+
+function startCount(index: number): number {
+  let s = 0
+  for (let i = 0; i < index; i++) s += state.durations[i] ?? 8
+  return s
+}
+
+lenInput.addEventListener('change', () => {
+  const v = clamp(Math.round(Number(lenInput.value) || 8), 1, 64)
+  lenInput.value = String(v)
+  state.durations[state.current] = v
+  saveState()
+  renderTabs()
+})
 const editorCanvas = $<HTMLCanvasElement>('editor')
 const ectx = editorCanvas.getContext('2d')!
 
@@ -233,11 +254,14 @@ function renderTabs() {
     tabsEl.appendChild(b)
   })
   dancerCountEl.textContent = `${state.dancerCount}人`
+  lenInput.value = String(state.durations[state.current] ?? 8)
+  lenInfo.textContent = `開始 ${startCount(state.current) + 1}カウント目`
 }
 
 $('formation-add').addEventListener('click', () => {
   const last = state.formations[state.formations.length - 1]
   state.formations.push(last.map((p) => ({ ...p })))
+  state.durations.push(8)
   state.current = state.formations.length - 1
   saveState()
   renderTabs()
@@ -247,6 +271,7 @@ $('formation-add').addEventListener('click', () => {
 $('formation-remove').addEventListener('click', () => {
   if (state.formations.length <= 1) return
   state.formations.splice(state.current, 1)
+  state.durations.splice(state.current, 1)
   state.current = Math.max(0, state.current - 1)
   saveState()
   renderTabs()
@@ -312,13 +337,55 @@ const loopCheck = $<HTMLInputElement>('loop-check')
 const bpmInput = $<HTMLInputElement>('bpm-input')
 const travelInput = $<HTMLInputElement>('travel-input')
 const travelLabel = $('travel-label')
-let travelRatio = 0.5 // 8カウントのうち移動に使う割合（残りは到着して止まる）
+let travelCounts = 4 // 次のフォーメーションへの移動にかけるカウント数
 
 travelInput.addEventListener('input', () => {
-  travelRatio = Number(travelInput.value) / 100
-  travelLabel.textContent =
-    travelRatio >= 1 ? '8カウント全部で移動' : `前半${travelInput.value}%で移動`
+  travelCounts = clamp(Math.round(Number(travelInput.value) || 4), 1, 16)
+  travelLabel.textContent = `${travelCounts}カウントで移動`
   applyPositions()
+})
+
+// ===== 音源（曲同期） =====
+const audioBtn = $<HTMLButtonElement>('audio-btn')
+const audioFile = $<HTMLInputElement>('audio-file')
+const audioName = $('audio-name')
+const offsetInput = $<HTMLInputElement>('offset-input')
+const countLabel = $('count-label')
+const audio = new Audio()
+let hasAudio = false
+
+const currentBpm = () => clamp(Number(bpmInput.value) || 120, 40, 240)
+const offsetSec = () => Number(offsetInput.value) || 0
+
+// 曲の再生位置（秒）→ カウントへの変換
+function timeToCount(sec: number): number {
+  const counts = ((sec - offsetSec()) * currentBpm()) / 60
+  return clamp(counts, 0, totalCounts())
+}
+
+audioBtn.addEventListener('click', () => audioFile.click())
+audioFile.addEventListener('change', () => {
+  const file = audioFile.files?.[0]
+  if (!file) return
+  audio.src = URL.createObjectURL(file)
+  hasAudio = true
+  audioName.textContent = file.name
+  playing = false
+  playBtn.textContent = '▶ 再生'
+  playCount = 0
+  applyPositions()
+})
+offsetInput.addEventListener('input', () => {
+  if (hasAudio) {
+    playCount = timeToCount(audio.currentTime)
+    applyPositions()
+  }
+})
+audio.addEventListener('ended', () => {
+  if (!loopCheck.checked) {
+    playing = false
+    playBtn.textContent = '▶ 再生'
+  }
 })
 const scrub = $<HTMLInputElement>('scrub')
 const nowLabel = $('now-label')
@@ -328,7 +395,7 @@ let scene: THREE.Scene | null = null
 let camera: THREE.PerspectiveCamera | null = null
 let controls: OrbitControls | null = null
 let dancerGroups: THREE.Group[] = []
-let playT = 0 // 0 〜 (フォーメーション数-1)。小数部が移動の進み具合
+let playCount = 0 // 再生位置（カウント単位）
 let playing = false
 let lastTime = 0
 
@@ -466,52 +533,76 @@ function rebuildDancers() {
   applyPositions()
 }
 
-function segments() {
-  return Math.max(0, state.formations.length - 1)
+function totalCounts(): number {
+  return state.durations.reduce((a, b) => a + (b || 8), 0)
+}
+
+// カウント位置が属するフォーメーションの区間と、その中での経過カウントを返す
+function blockAt(count: number): { index: number; local: number } {
+  let rest = count
+  for (let i = 0; i < state.formations.length; i++) {
+    const len = state.durations[i] ?? 8
+    if (rest < len || i === state.formations.length - 1) {
+      return { index: i, local: clamp(rest, 0, len) }
+    }
+    rest -= len
+  }
+  return { index: 0, local: 0 }
 }
 
 function applyPositions() {
-  const segs = segments()
-  const t = clamp(playT, 0, segs)
-  const seg = Math.min(Math.floor(t), Math.max(0, segs - 1))
-  const frac = segs === 0 ? 0 : t - seg
-  const moveFrac = clamp(frac / travelRatio, 0, 1) // 移動は区間の前半で終える
-  const e = moveFrac * moveFrac * (3 - 2 * moveFrac) // 滑らかに（smoothstep）
-  const from = state.formations[seg]
-  const to = state.formations[Math.min(seg + 1, state.formations.length - 1)]
+  const total = totalCounts()
+  const c = clamp(playCount, 0, total)
+  const { index, local } = blockAt(c)
+  // 区間の頭 travelCounts カウントで、前のフォーメーションから移動してくる
+  let from = state.formations[index]
+  let to = state.formations[index]
+  let e = 1
+  if (index > 0) {
+    from = state.formations[index - 1]
+    to = state.formations[index]
+    const moveFrac = clamp(local / travelCounts, 0, 1)
+    e = moveFrac * moveFrac * (3 - 2 * moveFrac) // 滑らかに（smoothstep）
+  }
   dancerGroups.forEach((group, i) => {
     const a = from[i] ?? { x: 0, z: 0 }
     const b = to[i] ?? a
     group.position.set(a.x + (b.x - a.x) * e, 0, a.z + (b.z - a.z) * e)
   })
-  if (segs === 0 || frac === 0) {
-    nowLabel.textContent = `フォーメーション${seg + 1}`
-  } else if (moveFrac >= 1) {
-    nowLabel.textContent = `フォーメーション${seg + 2}`
+  if (index === 0 || local >= travelCounts) {
+    nowLabel.textContent = `フォーメーション${index + 1}`
   } else {
-    nowLabel.textContent = `フォーメーション${seg + 1} → ${seg + 2}`
+    nowLabel.textContent = `フォーメーション${index} → ${index + 1}`
   }
-  const total = Math.max(1, segs)
-  scrub.value = String(Math.round((t / total) * 1000))
+  countLabel.textContent = `${Math.floor(c) + 1}カウント目`
+  if (hasAudio && audio.duration > 0) {
+    scrub.value = String(Math.round((audio.currentTime / audio.duration) * 1000))
+  } else {
+    scrub.value = String(Math.round((c / Math.max(1, total)) * 1000))
+  }
 }
 
 function animate(now: number) {
   const dt = Math.min(0.05, (now - lastTime) / 1000)
   lastTime = now
   if (playing) {
-    const bpm = clamp(Number(bpmInput.value) || 120, 40, 240)
-    const segDuration = 8 * (60 / bpm) // 8カウントぶんの秒数
-    playT += dt / segDuration
-    if (playT >= segments()) {
-      if (loopCheck.checked && segments() > 0) {
-        playT = 0
-      } else {
-        playT = segments()
-        playing = false
-        playBtn.textContent = '▶ 再生'
+    if (hasAudio) {
+      // 曲がマスター時計：再生位置からカウントを決める
+      playCount = timeToCount(audio.currentTime)
+      applyPositions()
+    } else {
+      playCount += dt * (currentBpm() / 60) // 1秒で進むカウント数
+      if (playCount >= totalCounts()) {
+        if (loopCheck.checked && totalCounts() > 0) {
+          playCount = 0
+        } else {
+          playCount = totalCounts()
+          playing = false
+          playBtn.textContent = '▶ 再生'
+        }
       }
+      applyPositions()
     }
-    applyPositions()
   }
   controls?.update()
   if (renderer && scene && camera) renderer.render(scene, camera)
@@ -528,8 +619,25 @@ function resizeViewer() {
 }
 
 playBtn.addEventListener('click', () => {
-  if (segments() === 0) return
-  if (!playing && playT >= segments()) playT = 0
+  if (state.formations.length === 0) return
+  if (hasAudio) {
+    if (playing) {
+      audio.pause()
+      playing = false
+      playBtn.textContent = '▶ 再生'
+    } else {
+      if (audio.ended || playCount >= totalCounts()) {
+        audio.currentTime = 0
+        playCount = 0
+      }
+      audio.loop = loopCheck.checked
+      void audio.play()
+      playing = true
+      playBtn.textContent = '⏸ 一時停止'
+    }
+    return
+  }
+  if (!playing && playCount >= totalCounts()) playCount = 0
   playing = !playing
   playBtn.textContent = playing ? '⏸ 一時停止' : '▶ 再生'
 })
@@ -537,14 +645,24 @@ playBtn.addEventListener('click', () => {
 $('stop-btn').addEventListener('click', () => {
   playing = false
   playBtn.textContent = '▶ 再生'
-  playT = 0
+  if (hasAudio) {
+    audio.pause()
+    audio.currentTime = 0
+  }
+  playCount = 0
   applyPositions()
 })
 
 scrub.addEventListener('input', () => {
+  if (hasAudio && audio.duration > 0) {
+    audio.currentTime = (Number(scrub.value) / 1000) * audio.duration
+    playCount = timeToCount(audio.currentTime)
+    applyPositions()
+    return
+  }
   playing = false
   playBtn.textContent = '▶ 再生'
-  playT = (Number(scrub.value) / 1000) * Math.max(1, segments())
+  playCount = (Number(scrub.value) / 1000) * totalCounts()
   applyPositions()
 })
 
@@ -564,6 +682,9 @@ document.querySelectorAll<HTMLButtonElement>('.cam').forEach((b) => {
 // ===== モード切り替え =====
 let viewerBuilt = false
 function setMode(view: boolean) {
+  if (hasAudio && !audio.paused) audio.pause()
+  playing = false
+  playBtn.textContent = '▶ 再生'
   editSection.hidden = view
   viewSection.hidden = !view
   modeEditBtn.classList.toggle('active', !view)
@@ -576,7 +697,7 @@ function setMode(view: boolean) {
       rebuildDancers()
       resizeViewer()
     }
-    playT = 0
+    playCount = 0
     playing = false
     playBtn.textContent = '▶ 再生'
     applyPositions()

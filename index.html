@@ -32,6 +32,11 @@
             <button id="dancer-add" type="button">＋</button>
           </div>
           <div class="group">
+            <span class="label">このフォーメーション</span>
+            <span id="len-info" class="hint">開始 1カウント目</span>
+            <label>長さ <input id="len-input" type="number" value="8" min="1" max="64" step="1" /> カウント</label>
+          </div>
+          <div class="group">
             <span class="label">並びの型</span>
             <button class="preset" data-preset="line" type="button">一列</button>
             <button class="preset" data-preset="vee" type="button">V字</button>
@@ -60,8 +65,19 @@
           </div>
           <div class="group">
             <span class="label">移動の速さ</span>
-            <input id="travel-input" type="range" min="20" max="100" value="50" step="5" />
-            <span id="travel-label" class="hint">前半50%で移動</span>
+            <input id="travel-input" type="range" min="1" max="16" value="4" step="1" />
+            <span id="travel-label" class="hint">4カウントで移動</span>
+          </div>
+          <div class="group">
+            <span class="label">音源</span>
+            <button id="audio-btn" type="button">曲ファイルを選ぶ</button>
+            <input id="audio-file" type="file" accept="audio/*" hidden />
+            <span id="audio-name" class="hint">未選択（曲なしでも再生できます）</span>
+          </div>
+          <div class="group">
+            <span class="label">頭合わせ</span>
+            <label>ずれ <input id="offset-input" type="number" value="0" step="0.05" min="-10" max="120" /> 秒</label>
+            <span class="hint">曲の1拍目が始まる位置</span>
           </div>
           <div class="group">
             <span class="label">カメラ</span>
@@ -73,7 +89,7 @@
         </div>
         <div class="stage-wrap">
           <div id="viewer"></div>
-          <div class="stage-caption"><span id="now-label">フォーメーション1</span> ／ 手前が客席側</div>
+          <div class="stage-caption"><span id="now-label">フォーメーション1</span> ／ <span id="count-label">1カウント目</span> ／ 手前が客席側</div>
         </div>
         <div class="scrub-row">
           <input id="scrub" type="range" min="0" max="1000" value="0" />
