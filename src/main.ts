@@ -89,7 +89,11 @@ function saveState() {
 }
 
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v))
-const snap = (v: number) => Math.round(v / 0.25) * 0.25
+// スナップはバミ間隔の6分の1（0.15m）。バミの線にも必ず乗れる刻みにする
+const snap = (v: number) => {
+  const unit = spacingM() / 6
+  return Math.round(v / unit) * unit
+}
 
 // ===== DOM =====
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -165,6 +169,32 @@ function drawEditor() {
     ectx.lineTo(cssW, py)
     ectx.stroke()
   }
+  // 誰かが乗っているバミの線は赤くする
+  const cur = state.formations[state.current]
+  const onX = new Set<number>()
+  const onZ = new Set<number>()
+  cur.forEach((p) => {
+    const ix = Math.round(p.x / sp)
+    if (Math.abs(p.x - ix * sp) < 0.02) onX.add(ix)
+    const iz = Math.round(p.z / sp)
+    if (Math.abs(p.z - iz * sp) < 0.02) onZ.add(iz)
+  })
+  ectx.strokeStyle = 'rgba(255,64,64,0.85)'
+  ectx.lineWidth = 2
+  onX.forEach((i) => {
+    const { px } = toPx({ x: i * sp, z: 0 })
+    ectx.beginPath()
+    ectx.moveTo(px, 0)
+    ectx.lineTo(px, cssH)
+    ectx.stroke()
+  })
+  onZ.forEach((j) => {
+    const { py } = toPx({ x: 0, z: j * sp })
+    ectx.beginPath()
+    ectx.moveTo(0, py)
+    ectx.lineTo(cssW, py)
+    ectx.stroke()
+  })
   // センターライン
   const c = toPx({ x: 0, z: 0 })
   ectx.strokeStyle = 'rgba(255,197,61,0.55)'
@@ -656,6 +686,51 @@ function rebuildDancers() {
   applyPositions()
 }
 
+// ===== 誰かが乗っているバミの線を赤くする（3D） =====
+let highlightGroup: THREE.Group | null = null
+let highlightKey = ''
+function updateHighlights() {
+  if (!scene) return
+  if (!highlightGroup) {
+    highlightGroup = new THREE.Group()
+    scene.add(highlightGroup)
+  }
+  const sp = spacingM()
+  const onX = new Set<number>()
+  const onZ = new Set<number>()
+  dancerGroups.forEach((g) => {
+    const ix = Math.round(g.position.x / sp)
+    if (Math.abs(g.position.x - ix * sp) < 0.02) onX.add(ix)
+    const iz = Math.round(g.position.z / sp)
+    if (Math.abs(g.position.z - iz * sp) < 0.02) onZ.add(iz)
+  })
+  const key = [...onX].sort().join(',') + '|' + [...onZ].sort().join(',')
+  if (key === highlightKey) return
+  highlightKey = key
+  while (highlightGroup.children.length) {
+    const child = highlightGroup.children.pop() as THREE.Line
+    highlightGroup.remove(child)
+    child.geometry.dispose()
+  }
+  const mat = new THREE.LineBasicMaterial({ color: 0xff4040 })
+  const halfW = stageW() / 2
+  const halfD = stageD() / 2
+  onX.forEach((i) => {
+    const geo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(i * sp, 0.02, -halfD),
+      new THREE.Vector3(i * sp, 0.02, halfD),
+    ])
+    highlightGroup!.add(new THREE.Line(geo, mat))
+  })
+  onZ.forEach((j) => {
+    const geo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(-halfW, 0.02, j * sp),
+      new THREE.Vector3(halfW, 0.02, j * sp),
+    ])
+    highlightGroup!.add(new THREE.Line(geo, mat))
+  })
+}
+
 function totalCounts(): number {
   return state.durations.reduce((a, b) => a + (b || 8), 0)
 }
@@ -692,6 +767,7 @@ function applyPositions() {
     const b = to[i] ?? a
     group.position.set(a.x + (b.x - a.x) * e, 0, a.z + (b.z - a.z) * e)
   })
+  updateHighlights()
   if (index === 0 || local >= travelCounts) {
     nowLabel.textContent = `フォーメーション${index + 1}`
   } else {
