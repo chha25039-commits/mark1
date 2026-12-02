@@ -288,6 +288,7 @@ const endDrag = () => {
   if (dragging >= 0) saveState()
   dragging = -1
   editorCanvas.style.cursor = 'grab'
+  drawEditor() // 離した瞬間に赤い線を消す
 }
 editorCanvas.addEventListener('pointerup', endDrag)
 editorCanvas.addEventListener('pointercancel', endDrag)
