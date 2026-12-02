@@ -443,10 +443,10 @@ const loopCheck = $<HTMLInputElement>('loop-check')
 const bpmInput = $<HTMLInputElement>('bpm-input')
 const travelInput = $<HTMLInputElement>('travel-input')
 const travelLabel = $('travel-label')
-let travelCounts = 4 // 次のフォーメーションへの移動にかけるカウント数
+let travelCounts = 1 // 次のフォーメーションへの移動にかけるカウント数（基本1カウント）
 
 travelInput.addEventListener('input', () => {
-  travelCounts = clamp(Math.round(Number(travelInput.value) || 4), 1, 16)
+  travelCounts = clamp(Math.round(Number(travelInput.value) || 1), 1, 16)
   travelLabel.textContent = `${travelCounts}カウントで移動`
   applyPositions()
 })
