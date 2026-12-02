@@ -51,38 +51,118 @@ function defaultState(): State {
   }
 }
 
-function loadState(): State {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return defaultState()
-    const parsed = JSON.parse(raw) as State
-    if (!parsed.formations?.length || !parsed.dancerCount) return defaultState()
-    if (!Array.isArray(parsed.durations) || parsed.durations.length !== parsed.formations.length) {
-      parsed.durations = parsed.formations.map(() => 8)
-    }
-    if (!parsed.settings) {
-      parsed.settings = { ...DEFAULT_SETTINGS }
-    } else if ('bamiX' in parsed.settings) {
-      // 旧形式（バミの本数）→ 新形式（0からの最大番号）へ変換
-      const old = parsed.settings as unknown as { bamiX: number; bamiZ: number }
-      parsed.settings = {
-        maxX: (old.bamiX - 1) / 2,
-        maxZ: (old.bamiZ - 1) / 2,
-      }
-    }
-    if (!Array.isArray(parsed.presets)) parsed.presets = []
-    activeSettings = parsed.settings
-    return parsed
-  } catch {
-    return defaultState()
+// ===== ナンバー（プロジェクト）ごとの保存 =====
+type ProjectData = Pick<State, 'dancerCount' | 'formations' | 'durations' | 'current'>
+type Project = { id: string; name: string; data: ProjectData }
+type Store = { projects: Project[]; activeId: string; settings: Settings; presets: Preset[] }
+
+const newId = () => Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36)
+
+function defaultProjectData(): ProjectData {
+  const s = defaultState()
+  return {
+    dancerCount: s.dancerCount,
+    formations: s.formations,
+    durations: s.durations,
+    current: s.current,
   }
 }
 
-let state = loadState()
+function normalizeData(d: ProjectData): ProjectData {
+  if (!d.formations?.length || !d.dancerCount) return defaultProjectData()
+  if (!Array.isArray(d.durations) || d.durations.length !== d.formations.length) {
+    d.durations = d.formations.map(() => 8)
+  }
+  // 注：ここは clamp の定義より前に実行されるので Math.min/max を使う
+  d.current = Math.min(Math.max(d.current || 0, 0), d.formations.length - 1)
+  return d
+}
+
+function normalizeSettings(s: Settings | undefined): Settings {
+  if (!s) return { ...DEFAULT_SETTINGS }
+  if ('bamiX' in s) {
+    // 旧形式（バミの本数）→ 新形式（0からの最大番号）へ変換
+    const old = s as unknown as { bamiX: number; bamiZ: number }
+    return { maxX: (old.bamiX - 1) / 2, maxZ: (old.bamiZ - 1) / 2 }
+  }
+  return s
+}
+
+function loadStore(): Store {
+  const fallback: Store = {
+    projects: [{ id: newId(), name: 'ナンバー1', data: defaultProjectData() }],
+    activeId: '',
+    settings: { ...DEFAULT_SETTINGS },
+    presets: [],
+  }
+  fallback.activeId = fallback.projects[0].id
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (!raw) return fallback
+    const parsed = JSON.parse(raw) as Store & State
+    if (Array.isArray(parsed.projects) && parsed.projects.length) {
+      // 新形式（ナンバー分け）
+      parsed.projects.forEach((p) => (p.data = normalizeData(p.data)))
+      if (!parsed.projects.some((p) => p.id === parsed.activeId)) {
+        parsed.activeId = parsed.projects[0].id
+      }
+      parsed.settings = normalizeSettings(parsed.settings)
+      if (!Array.isArray(parsed.presets)) parsed.presets = []
+      return parsed as Store
+    }
+    if (parsed.formations?.length) {
+      // 旧形式（単一データ）→ ナンバー1として引き継ぐ
+      const data = normalizeData({
+        dancerCount: parsed.dancerCount,
+        formations: parsed.formations,
+        durations: parsed.durations,
+        current: parsed.current,
+      })
+      const store: Store = {
+        projects: [{ id: newId(), name: 'ナンバー1', data }],
+        activeId: '',
+        settings: normalizeSettings(parsed.settings),
+        presets: Array.isArray(parsed.presets) ? parsed.presets : [],
+      }
+      store.activeId = store.projects[0].id
+      return store
+    }
+    return fallback
+  } catch {
+    return fallback
+  }
+}
+
+const store = loadStore()
+let projects = store.projects
+let activeId = store.activeId
+let state: State = {
+  ...projects.find((p) => p.id === activeId)!.data,
+  settings: store.settings,
+  presets: store.presets,
+}
+activeSettings = state.settings
+
+function extractData(s: State): ProjectData {
+  return {
+    dancerCount: s.dancerCount,
+    formations: s.formations,
+    durations: s.durations,
+    current: s.current,
+  }
+}
 
 function saveState() {
+  const active = projects.find((p) => p.id === activeId)
+  if (active) active.data = extractData(state)
+  const out: Store = {
+    projects,
+    activeId,
+    settings: state.settings,
+    presets: state.presets,
+  }
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(out))
   } catch {
     // 保存できなくても動作は続ける
   }
@@ -468,6 +548,98 @@ function applySettings() {
   if (!editSection.hidden) drawEditor()
 }
 ;[setBamiX, setBamiZ].forEach((el) => el.addEventListener('change', applySettings))
+
+// ===== ナンバーの切り替え・追加・削除 =====
+const projectSelect = $<HTMLSelectElement>('project-select')
+const projectAddOpen = $<HTMLButtonElement>('project-add-open')
+const projectAddForm = $('project-add-form')
+const projectNameInput = $<HTMLInputElement>('project-name')
+
+function renderProjects() {
+  projectSelect.innerHTML = ''
+  projects.forEach((p) => {
+    const opt = document.createElement('option')
+    opt.value = p.id
+    opt.textContent = p.name
+    projectSelect.appendChild(opt)
+  })
+  projectSelect.value = activeId
+}
+
+function switchProject(id: string) {
+  saveState() // 今のナンバーの状態を先に保存してから切り替える
+  const p = projects.find((x) => x.id === id)
+  if (!p) return
+  activeId = id
+  state = { ...p.data, settings: state.settings, presets: state.presets }
+  playCount = 0
+  saveState()
+  renderProjects()
+  renderTabs()
+  drawEditor()
+}
+
+projectSelect.addEventListener('change', () => switchProject(projectSelect.value))
+projectAddOpen.addEventListener('click', () => {
+  projectAddForm.hidden = false
+  projectAddOpen.hidden = true
+  projectNameInput.focus()
+})
+$('project-add-cancel').addEventListener('click', () => {
+  projectAddForm.hidden = true
+  projectAddOpen.hidden = false
+})
+$('project-add').addEventListener('click', () => {
+  const name = projectNameInput.value.trim() || `ナンバー${projects.length + 1}`
+  const p: Project = { id: newId(), name, data: defaultProjectData() }
+  projects.push(p)
+  projectNameInput.value = ''
+  projectAddForm.hidden = true
+  projectAddOpen.hidden = false
+  switchProject(p.id)
+})
+$('project-remove').addEventListener('click', () => {
+  projects = projects.filter((p) => p.id !== activeId)
+  if (!projects.length) {
+    projects.push({ id: newId(), name: 'ナンバー1', data: defaultProjectData() })
+  }
+  const first = projects[0]
+  activeId = first.id
+  state = { ...first.data, settings: state.settings, presets: state.presets }
+  playCount = 0
+  saveState()
+  renderProjects()
+  renderTabs()
+  drawEditor()
+})
+
+// ===== データの書き出し・読み込み =====
+$('export-btn').addEventListener('click', () => {
+  saveState()
+  const raw = localStorage.getItem(STORAGE_KEY) ?? ''
+  const blob = new Blob([raw], { type: 'application/json' })
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = 'mark1-data.json'
+  a.click()
+  URL.revokeObjectURL(a.href)
+})
+const importFile = $<HTMLInputElement>('import-file')
+$('import-btn').addEventListener('click', () => importFile.click())
+importFile.addEventListener('change', async () => {
+  const file = importFile.files?.[0]
+  if (!file) return
+  try {
+    const parsed = JSON.parse(await file.text()) as Store
+    if (Array.isArray(parsed.projects) && parsed.projects.length) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed))
+      location.reload()
+    }
+  } catch {
+    // 読めないファイルは無視する
+  }
+  importFile.value = ''
+})
 
 // ===== 閲覧モード（3D） =====
 const viewerEl = $('viewer')
@@ -873,6 +1045,7 @@ window.addEventListener('resize', () => {
 })
 
 // ===== 初期化 =====
+renderProjects()
 renderTabs()
 renderCustomPresets()
 syncSettingsInputs()

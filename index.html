@@ -26,6 +26,13 @@
           <label>縦：0から <input id="set-bami-z" type="number" min="1" max="8" step="1" /> 番まで</label>
         </div>
         <p class="hint">バミはセンターの0から両側に広がります。バミ間隔は90cmで固定です。変えると舞台の横幅・奥行きが変わります。人の配置はそのまま残ります。</p>
+        <h2>データ</h2>
+        <div class="settings-grid">
+          <button id="export-btn" type="button">書き出し（JSON）</button>
+          <button id="import-btn" type="button">読み込み</button>
+          <input id="import-file" type="file" accept=".json,application/json" hidden />
+        </div>
+        <p class="hint">作ったフォーメーションは、このブラウザの中に自動で保存されています。別の端末で開きたい時や、消えるのが怖い時は書き出してください。読み込むと今のデータは置き換わります。</p>
       </div>
     </section>
 
@@ -33,6 +40,17 @@
       <!-- 配置モード -->
       <section id="edit-section">
         <div class="toolbar">
+          <div class="group">
+            <span class="label">ナンバー</span>
+            <select id="project-select"></select>
+            <button id="project-add-open" type="button">＋新規</button>
+            <span id="project-add-form" hidden>
+              <input id="project-name" type="text" placeholder="ナンバーの名前" maxlength="30" />
+              <button id="project-add" type="button">作る</button>
+              <button id="project-add-cancel" type="button">やめる</button>
+            </span>
+            <button id="project-remove" type="button">削除</button>
+          </div>
           <div class="group">
             <span class="label">フォーメーション</span>
             <div id="formation-tabs" class="tabs"></div>
