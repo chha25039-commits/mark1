@@ -310,6 +310,16 @@ const viewerEl = $('viewer')
 const playBtn = $<HTMLButtonElement>('play-btn')
 const loopCheck = $<HTMLInputElement>('loop-check')
 const bpmInput = $<HTMLInputElement>('bpm-input')
+const travelInput = $<HTMLInputElement>('travel-input')
+const travelLabel = $('travel-label')
+let travelRatio = 0.5 // 8カウントのうち移動に使う割合（残りは到着して止まる）
+
+travelInput.addEventListener('input', () => {
+  travelRatio = Number(travelInput.value) / 100
+  travelLabel.textContent =
+    travelRatio >= 1 ? '8カウント全部で移動' : `前半${travelInput.value}%で移動`
+  applyPositions()
+})
 const scrub = $<HTMLInputElement>('scrub')
 const nowLabel = $('now-label')
 
@@ -465,7 +475,8 @@ function applyPositions() {
   const t = clamp(playT, 0, segs)
   const seg = Math.min(Math.floor(t), Math.max(0, segs - 1))
   const frac = segs === 0 ? 0 : t - seg
-  const e = frac * frac * (3 - 2 * frac) // 滑らかに（smoothstep）
+  const moveFrac = clamp(frac / travelRatio, 0, 1) // 移動は区間の前半で終える
+  const e = moveFrac * moveFrac * (3 - 2 * moveFrac) // 滑らかに（smoothstep）
   const from = state.formations[seg]
   const to = state.formations[Math.min(seg + 1, state.formations.length - 1)]
   dancerGroups.forEach((group, i) => {
@@ -474,7 +485,9 @@ function applyPositions() {
     group.position.set(a.x + (b.x - a.x) * e, 0, a.z + (b.z - a.z) * e)
   })
   if (segs === 0 || frac === 0) {
-    nowLabel.textContent = `フォーメーション${Math.round(t) + 1}`
+    nowLabel.textContent = `フォーメーション${seg + 1}`
+  } else if (moveFrac >= 1) {
+    nowLabel.textContent = `フォーメーション${seg + 2}`
   } else {
     nowLabel.textContent = `フォーメーション${seg + 1} → ${seg + 2}`
   }
