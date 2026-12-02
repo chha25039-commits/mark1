@@ -791,7 +791,8 @@ scrub.addEventListener('input', () => {
 
 function setCamera(kind: string) {
   if (!camera || !controls) return
-  if (kind === 'front') camera.position.set(0, 1.8, 10.5)
+  // 客席は段々になっているので、少し上から見下ろす角度にする
+  if (kind === 'front') camera.position.set(0, 4.2, 11)
   else if (kind === 'top') camera.position.set(0, 14, 0.01)
   else camera.position.set(7.5, 5.5, 8)
   controls.target.set(0, 0.8, 0)
