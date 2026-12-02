@@ -1,9 +1,13 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 
-// ===== 舞台の寸法（メートル） =====
-const STAGE_W = 12 // 横：x は -6 〜 +6（バミの数字そのまま）
-const STAGE_D = 6 // 奥行き：z は -3（舞台奥）〜 +3（客席側）
+// ===== 舞台の寸法（設定から決まる） =====
+type Settings = { bamiX: number; bamiZ: number; spacingCm: number }
+const DEFAULT_SETTINGS: Settings = { bamiX: 13, bamiZ: 7, spacingCm: 100 }
+let activeSettings: Settings = { ...DEFAULT_SETTINGS }
+const spacingM = () => activeSettings.spacingCm / 100
+const stageW = () => (activeSettings.bamiX - 1) * spacingM() // 横幅（m）
+const stageD = () => (activeSettings.bamiZ - 1) * spacingM() // 奥行き（m）
 
 const COLORS = [
   '#e5484d', '#f76b15', '#ffc53d', '#46a758', '#12a594',
@@ -12,18 +16,21 @@ const COLORS = [
 ]
 
 type Pos = { x: number; z: number }
+type Preset = { name: string; positions: Pos[] }
 type State = {
   dancerCount: number
   formations: Pos[][]
   durations: number[] // フォーメーションごとの長さ（カウント）
   current: number
+  settings: Settings
+  presets: Preset[] // 自分で保存した並びの型
 }
 
 const STORAGE_KEY = 'bamiri3d-v1'
 
 function linePositions(n: number): Pos[] {
   const out: Pos[] = []
-  const spacing = n > 1 ? Math.min(1.6, 10 / (n - 1)) : 0
+  const spacing = n > 1 ? Math.min(1.6, (stageW() - 2) / (n - 1)) : 0
   for (let i = 0; i < n; i++) out.push({ x: (i - (n - 1) / 2) * spacing, z: 0 })
   return out
 }
@@ -39,6 +46,8 @@ function defaultState(): State {
     formations: [linePositions(6), veePositions(6)],
     durations: [8, 8],
     current: 0,
+    settings: { ...DEFAULT_SETTINGS },
+    presets: [],
   }
 }
 
@@ -51,6 +60,9 @@ function loadState(): State {
     if (!Array.isArray(parsed.durations) || parsed.durations.length !== parsed.formations.length) {
       parsed.durations = parsed.formations.map(() => 8)
     }
+    if (!parsed.settings) parsed.settings = { ...DEFAULT_SETTINGS }
+    if (!Array.isArray(parsed.presets)) parsed.presets = []
+    activeSettings = parsed.settings
     return parsed
   } catch {
     return defaultState()
@@ -100,13 +112,13 @@ const ectx = editorCanvas.getContext('2d')!
 // ===== 配置モード（2Dエディタ） =====
 let cssW = 0
 let cssH = 0
-const ppm = () => cssW / STAGE_W // 1メートルあたりのpx
+const ppm = () => cssW / stageW() // 1メートルあたりのpx
 
 function toPx(p: Pos) {
-  return { px: (p.x + STAGE_W / 2) * ppm(), py: (p.z + STAGE_D / 2) * ppm() }
+  return { px: (p.x + stageW() / 2) * ppm(), py: (p.z + stageD() / 2) * ppm() }
 }
 function toStage(px: number, py: number): Pos {
-  return { x: px / ppm() - STAGE_W / 2, z: py / ppm() - STAGE_D / 2 }
+  return { x: px / ppm() - stageW() / 2, z: py / ppm() - stageD() / 2 }
 }
 
 function drawEditor() {
@@ -114,7 +126,7 @@ function drawEditor() {
   const w = editorCanvas.clientWidth
   if (w === 0) return
   cssW = w
-  cssH = (w * STAGE_D) / STAGE_W
+  cssH = (w * stageD()) / stageW()
   editorCanvas.width = Math.round(w * dpr)
   editorCanvas.height = Math.round(cssH * dpr)
   editorCanvas.style.height = `${cssH}px`
@@ -124,18 +136,21 @@ function drawEditor() {
   ectx.fillStyle = '#20242e'
   ectx.fillRect(0, 0, cssW, cssH)
 
-  // グリッド（1mごと）
+  // グリッド（バミ間隔ごと）
+  const sp = spacingM()
+  const halfW = stageW() / 2
+  const halfD = stageD() / 2
   ectx.strokeStyle = 'rgba(255,255,255,0.13)'
   ectx.lineWidth = 1
-  for (let x = -6; x <= 6; x++) {
-    const { px } = toPx({ x, z: 0 })
+  for (let gx = -halfW; gx <= halfW + 0.001; gx += sp) {
+    const { px } = toPx({ x: gx, z: 0 })
     ectx.beginPath()
     ectx.moveTo(px, 0)
     ectx.lineTo(px, cssH)
     ectx.stroke()
   }
-  for (let z = -3; z <= 3; z++) {
-    const { py } = toPx({ x: 0, z })
+  for (let gz = -halfD; gz <= halfD + 0.001; gz += sp) {
+    const { py } = toPx({ x: 0, z: gz })
     ectx.beginPath()
     ectx.moveTo(0, py)
     ectx.lineTo(cssW, py)
@@ -161,9 +176,10 @@ function drawEditor() {
   ectx.fillStyle = 'rgba(255,255,255,0.65)'
   ectx.font = '11px sans-serif'
   ectx.textAlign = 'center'
-  for (let x = -6; x <= 6; x++) {
-    const { px } = toPx({ x, z: 0 })
-    ectx.fillText(String(x), px, cssH - 6)
+  const halfCount = (activeSettings.bamiX - 1) / 2
+  for (let i = -halfCount; i <= halfCount; i++) {
+    const { px } = toPx({ x: i * sp, z: 0 })
+    ectx.fillText(String(i), px, cssH - 6)
   }
   ectx.textAlign = 'left'
   ectx.fillText('奥', 6, 14)
@@ -222,8 +238,8 @@ editorCanvas.addEventListener('pointermove', (e) => {
   const { px, py } = editorPos(e)
   const s = toStage(px, py)
   state.formations[state.current][dragging] = {
-    x: clamp(snap(s.x), -5.7, 5.7),
-    z: clamp(snap(s.z), -2.7, 2.7),
+    x: clamp(snap(s.x), -stageW() / 2 + 0.3, stageW() / 2 - 0.3),
+    z: clamp(snap(s.z), -stageD() / 2 + 0.3, stageD() / 2 - 0.3),
   }
   drawEditor()
 })
@@ -330,6 +346,98 @@ document.querySelectorAll<HTMLButtonElement>('.preset').forEach((b) => {
   b.addEventListener('click', () => applyPreset(b.dataset.preset!))
 })
 
+// ===== カスタム型（自分で保存する並び） =====
+const customPresetsEl = $('custom-presets')
+const presetSaveOpen = $<HTMLButtonElement>('preset-save-open')
+const presetSaveForm = $('preset-save-form')
+const presetNameInput = $<HTMLInputElement>('preset-name')
+
+function renderCustomPresets() {
+  customPresetsEl.innerHTML = ''
+  state.presets.forEach((preset, idx) => {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.textContent = `${preset.name}（${preset.positions.length}人）`
+    b.addEventListener('click', () => {
+      const cur = state.formations[state.current]
+      preset.positions.forEach((p, i) => {
+        if (i < cur.length) cur[i] = { ...p }
+      })
+      saveState()
+      drawEditor()
+    })
+    const del = document.createElement('button')
+    del.type = 'button'
+    del.className = 'preset-del'
+    del.textContent = '✕'
+    del.title = `${preset.name}を削除`
+    del.addEventListener('click', () => {
+      state.presets.splice(idx, 1)
+      saveState()
+      renderCustomPresets()
+    })
+    customPresetsEl.appendChild(b)
+    customPresetsEl.appendChild(del)
+  })
+}
+
+presetSaveOpen.addEventListener('click', () => {
+  presetSaveForm.hidden = false
+  presetSaveOpen.hidden = true
+  presetNameInput.focus()
+})
+$('preset-cancel').addEventListener('click', () => {
+  presetSaveForm.hidden = true
+  presetSaveOpen.hidden = false
+})
+$('preset-save').addEventListener('click', () => {
+  const name = presetNameInput.value.trim() || `型${state.presets.length + 1}`
+  state.presets.push({
+    name,
+    positions: state.formations[state.current].map((p) => ({ ...p })),
+  })
+  presetNameInput.value = ''
+  presetSaveForm.hidden = true
+  presetSaveOpen.hidden = false
+  saveState()
+  renderCustomPresets()
+})
+
+// ===== 設定（☰メニュー） =====
+const menuBtn = $<HTMLButtonElement>('menu-btn')
+const settingsPanel = $('settings-panel')
+const setBamiX = $<HTMLInputElement>('set-bami-x')
+const setBamiZ = $<HTMLInputElement>('set-bami-z')
+const setSpacing = $<HTMLInputElement>('set-spacing')
+
+function syncSettingsInputs() {
+  setBamiX.value = String(state.settings.bamiX)
+  setBamiZ.value = String(state.settings.bamiZ)
+  setSpacing.value = String(state.settings.spacingCm)
+}
+
+menuBtn.addEventListener('click', () => {
+  settingsPanel.hidden = !settingsPanel.hidden
+})
+
+function applySettings() {
+  const odd = (v: number, min: number, max: number) => {
+    let n = clamp(Math.round(v) || min, min, max)
+    if (n % 2 === 0) n += 1
+    return Math.min(n, max)
+  }
+  state.settings.bamiX = odd(Number(setBamiX.value), 5, 25)
+  state.settings.bamiZ = odd(Number(setBamiZ.value), 3, 15)
+  state.settings.spacingCm = clamp(Math.round(Number(setSpacing.value) || 100), 50, 200)
+  activeSettings = state.settings
+  syncSettingsInputs()
+  saveState()
+  if (!editSection.hidden) drawEditor()
+}
+;[setBamiX, setBamiZ, setSpacing].forEach((el) =>
+  el.addEventListener('change', applySettings),
+)
+
 // ===== 閲覧モード（3D） =====
 const viewerEl = $('viewer')
 const playBtn = $<HTMLButtonElement>('play-btn')
@@ -400,38 +508,45 @@ let playing = false
 let lastTime = 0
 
 function makeFloorTexture(): THREE.CanvasTexture {
+  const W = stageW()
+  const D = stageD()
+  const sp = spacingM()
   const cv = document.createElement('canvas')
   cv.width = 1024
-  cv.height = 512
+  cv.height = Math.round((1024 * D) / W)
   const g = cv.getContext('2d')!
+  const H = cv.height
   g.fillStyle = '#23262f'
-  g.fillRect(0, 0, 1024, 512)
-  const sx = 1024 / STAGE_W
-  const sz = 512 / STAGE_D
+  g.fillRect(0, 0, 1024, H)
+  const sx = 1024 / W
+  const sz = H / D
   g.strokeStyle = 'rgba(255,255,255,0.14)'
   g.lineWidth = 1
-  for (let x = -6; x <= 6; x++) {
+  for (let gx = -W / 2; gx <= W / 2 + 0.001; gx += sp) {
     g.beginPath()
-    g.moveTo((x + 6) * sx, 0)
-    g.lineTo((x + 6) * sx, 512)
+    g.moveTo((gx + W / 2) * sx, 0)
+    g.lineTo((gx + W / 2) * sx, H)
     g.stroke()
   }
-  for (let z = -3; z <= 3; z++) {
+  for (let gz = -D / 2; gz <= D / 2 + 0.001; gz += sp) {
     g.beginPath()
-    g.moveTo(0, (z + 3) * sz)
-    g.lineTo(1024, (z + 3) * sz)
+    g.moveTo(0, (gz + D / 2) * sz)
+    g.lineTo(1024, (gz + D / 2) * sz)
     g.stroke()
   }
   g.strokeStyle = 'rgba(255,197,61,0.6)'
   g.lineWidth = 3
   g.beginPath()
   g.moveTo(512, 0)
-  g.lineTo(512, 512)
+  g.lineTo(512, H)
   g.stroke()
   g.fillStyle = 'rgba(255,255,255,0.7)'
   g.font = '22px sans-serif'
   g.textAlign = 'center'
-  for (let x = -6; x <= 6; x++) g.fillText(String(x), (x + 6) * sx, 500)
+  const halfCount = (activeSettings.bamiX - 1) / 2
+  for (let i = -halfCount; i <= halfCount; i++) {
+    g.fillText(String(i), (i * sp + W / 2) * sx, H - 10)
+  }
   const tex = new THREE.CanvasTexture(cv)
   tex.anisotropy = 4
   return tex
@@ -483,12 +598,7 @@ function buildViewer() {
   dir.position.set(4, 9, 6)
   scene.add(dir)
 
-  const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(STAGE_W, STAGE_D),
-    new THREE.MeshStandardMaterial({ map: makeFloorTexture(), roughness: 0.95 }),
-  )
-  floor.rotation.x = -Math.PI / 2
-  scene.add(floor)
+  rebuildStage()
 
   // 舞台の外側（客席側の暗がり）
   const outer = new THREE.Mesh(
@@ -503,6 +613,22 @@ function buildViewer() {
   resizeViewer()
   lastTime = performance.now()
   renderer.setAnimationLoop(animate)
+}
+
+let floorMesh: THREE.Mesh | null = null
+function rebuildStage() {
+  if (!scene) return
+  if (floorMesh) {
+    scene.remove(floorMesh)
+    floorMesh.geometry.dispose()
+    ;(floorMesh.material as THREE.Material).dispose()
+  }
+  floorMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(stageW(), stageD()),
+    new THREE.MeshStandardMaterial({ map: makeFloorTexture(), roughness: 0.95 }),
+  )
+  floorMesh.rotation.x = -Math.PI / 2
+  scene.add(floorMesh)
 }
 
 function rebuildDancers() {
@@ -694,6 +820,7 @@ function setMode(view: boolean) {
       buildViewer()
       viewerBuilt = true
     } else {
+      rebuildStage()
       rebuildDancers()
       resizeViewer()
     }
@@ -716,4 +843,6 @@ window.addEventListener('resize', () => {
 
 // ===== 初期化 =====
 renderTabs()
+renderCustomPresets()
+syncSettingsInputs()
 drawEditor()

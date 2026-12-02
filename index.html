@@ -9,11 +9,26 @@
   <body>
     <header>
       <h1>Mark1</h1>
-      <div class="mode-switch" role="tablist">
-        <button id="mode-edit" class="mode-btn active" type="button">配置モード</button>
-        <button id="mode-view" class="mode-btn" type="button">閲覧モード（3D）</button>
+      <div class="header-right">
+        <div class="mode-switch" role="tablist">
+          <button id="mode-edit" class="mode-btn active" type="button">配置モード</button>
+          <button id="mode-view" class="mode-btn" type="button">閲覧モード（3D）</button>
+        </div>
+        <button id="menu-btn" type="button" aria-label="設定">☰ 設定</button>
       </div>
     </header>
+
+    <section id="settings-panel" hidden>
+      <div class="settings-inner">
+        <h2>設定（舞台の大きさ）</h2>
+        <div class="settings-grid">
+          <label>横のバミ数 <input id="set-bami-x" type="number" min="5" max="25" step="2" /> 本</label>
+          <label>縦のバミ数 <input id="set-bami-z" type="number" min="3" max="15" step="2" /> 本</label>
+          <label>バミ間隔 <input id="set-spacing" type="number" min="50" max="200" step="10" /> cm</label>
+        </div>
+        <p class="hint">横のバミ数はセンター（0）を真ん中にするため奇数になります。変えると舞台の横幅・奥行きが変わります。人の配置はそのまま残ります。</p>
+      </div>
+    </section>
 
     <main>
       <!-- 配置モード -->
@@ -42,6 +57,13 @@
             <button class="preset" data-preset="vee" type="button">V字</button>
             <button class="preset" data-preset="circle" type="button">円</button>
             <button class="preset" data-preset="scatter" type="button">バラけ</button>
+            <span id="custom-presets"></span>
+            <button id="preset-save-open" type="button">＋今の形を型に保存</button>
+            <span id="preset-save-form" hidden>
+              <input id="preset-name" type="text" placeholder="型の名前" maxlength="20" />
+              <button id="preset-save" type="button">保存</button>
+              <button id="preset-cancel" type="button">やめる</button>
+            </span>
           </div>
         </div>
         <div class="stage-wrap">
