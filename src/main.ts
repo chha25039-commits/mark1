@@ -2,10 +2,10 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 
 // ===== 舞台の寸法（設定から決まる） =====
-type Settings = { maxX: number; maxZ: number; spacingCm: number }
-const DEFAULT_SETTINGS: Settings = { maxX: 6, maxZ: 3, spacingCm: 100 }
+type Settings = { maxX: number; maxZ: number }
+const DEFAULT_SETTINGS: Settings = { maxX: 6, maxZ: 3 }
 let activeSettings: Settings = { ...DEFAULT_SETTINGS }
-const spacingM = () => activeSettings.spacingCm / 100
+const spacingM = () => 0.9 // バミ間隔は90cmで固定（変わるものではない）
 const stageW = () => 2 * activeSettings.maxX * spacingM() // 横幅（m）：0からmaxX番まで両側
 const stageD = () => 2 * activeSettings.maxZ * spacingM() // 奥行き（m）
 
@@ -64,11 +64,10 @@ function loadState(): State {
       parsed.settings = { ...DEFAULT_SETTINGS }
     } else if ('bamiX' in parsed.settings) {
       // 旧形式（バミの本数）→ 新形式（0からの最大番号）へ変換
-      const old = parsed.settings as unknown as { bamiX: number; bamiZ: number; spacingCm: number }
+      const old = parsed.settings as unknown as { bamiX: number; bamiZ: number }
       parsed.settings = {
         maxX: (old.bamiX - 1) / 2,
         maxZ: (old.bamiZ - 1) / 2,
-        spacingCm: old.spacingCm,
       }
     }
     if (!Array.isArray(parsed.presets)) parsed.presets = []
@@ -417,12 +416,10 @@ const menuBtn = $<HTMLButtonElement>('menu-btn')
 const settingsPanel = $('settings-panel')
 const setBamiX = $<HTMLInputElement>('set-bami-x')
 const setBamiZ = $<HTMLInputElement>('set-bami-z')
-const setSpacing = $<HTMLInputElement>('set-spacing')
 
 function syncSettingsInputs() {
   setBamiX.value = String(state.settings.maxX)
   setBamiZ.value = String(state.settings.maxZ)
-  setSpacing.value = String(state.settings.spacingCm)
 }
 
 menuBtn.addEventListener('click', () => {
@@ -432,15 +429,12 @@ menuBtn.addEventListener('click', () => {
 function applySettings() {
   state.settings.maxX = clamp(Math.round(Number(setBamiX.value) || 6), 1, 15)
   state.settings.maxZ = clamp(Math.round(Number(setBamiZ.value) || 3), 1, 8)
-  state.settings.spacingCm = clamp(Math.round(Number(setSpacing.value) || 100), 50, 200)
   activeSettings = state.settings
   syncSettingsInputs()
   saveState()
   if (!editSection.hidden) drawEditor()
 }
-;[setBamiX, setBamiZ, setSpacing].forEach((el) =>
-  el.addEventListener('change', applySettings),
-)
+;[setBamiX, setBamiZ].forEach((el) => el.addEventListener('change', applySettings))
 
 // ===== 閲覧モード（3D） =====
 const viewerEl = $('viewer')
