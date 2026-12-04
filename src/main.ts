@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { Muxer, ArrayBufferTarget } from 'mp4-muxer'
 
 // ===== 舞台の寸法（設定から決まる） =====
 type Settings = { maxX: number; maxZ: number; showNumbers3d: boolean }
@@ -906,6 +907,7 @@ function applyNumberVisibility() {
 let playCount = 0 // 再生位置（カウント単位）
 let playing = false
 let lastTime = 0
+let exportingActive = false // 高速書き出し中（animate側の描画を止めるための印）
 
 function makeFloorTexture(): THREE.CanvasTexture {
   const W = stageW()
@@ -1127,6 +1129,7 @@ function applyPositions() {
 function animate(now: number) {
   const dt = Math.min(0.05, (now - lastTime) / 1000)
   lastTime = now
+  if (exportingActive) return // 高速書き出し中は書き出し側で1コマずつ描くので、ここでは何もしない
   if (playing) {
     if (hasAudio) {
       // 曲がマスター時計：再生位置からカウントを決める
@@ -1196,7 +1199,9 @@ $('stop-btn').addEventListener('click', () => {
   applyPositions()
 })
 
-// ===== 動画の書き出し（3D再生を録画してダウンロード） =====
+// ===== 動画の書き出し =====
+// 基本は高速書き出し（下の tryFastExport）。対応していないブラウザでは、
+// 再生しながら録る実時間録画（startRecording）に切り替える。
 const recordBtn = $<HTMLButtonElement>('record-btn')
 let recorder: MediaRecorder | null = null
 let recordedChunks: Blob[] = []
@@ -1254,9 +1259,160 @@ function stopRecording() {
   recorder?.stop()
 }
 
+// ===== 高速書き出し（1コマずつ描いて動画にする。実時間で待たずに済む） =====
+const EXPORT_FPS = 30
+let exportCancelRequested = false
+
+function downloadBlob(blob: Blob, name: string) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = name
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+}
+
+// 使えるコーデックを探す（H.264を第一候補に、ダメならVP9）
+async function findFastCodec(
+  width: number,
+  height: number,
+): Promise<{ encoderCodec: string; muxerCodec: 'avc' | 'vp9' } | null> {
+  if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') return null
+  const candidates: { encoderCodec: string; muxerCodec: 'avc' | 'vp9' }[] = [
+    { encoderCodec: 'avc1.640028', muxerCodec: 'avc' },
+    { encoderCodec: 'avc1.4d0028', muxerCodec: 'avc' },
+    { encoderCodec: 'vp09.00.10.08', muxerCodec: 'vp9' },
+  ]
+  for (const c of candidates) {
+    try {
+      const support = await VideoEncoder.isConfigSupported({
+        codec: c.encoderCodec,
+        width,
+        height,
+        bitrate: 8_000_000,
+        framerate: EXPORT_FPS,
+      })
+      if (support.supported) return c
+    } catch {
+      // この候補は使えないので次を試す
+    }
+  }
+  return null
+}
+
+// 高速書き出しを試みる。対応していないブラウザなら false を返し、実時間録画に切り替える。
+// 途中でやめた（キャンセル）場合も true を返す（ダウンロードはしない）。
+async function tryFastExport(): Promise<boolean> {
+  if (!renderer || !scene || !camera) return false
+  const canvas = renderer.domElement
+  const width = canvas.width - (canvas.width % 2) // H.264等は偶数サイズが必要
+  const height = canvas.height - (canvas.height % 2)
+  if (width < 2 || height < 2) return false
+  const codec = await findFastCodec(width, height)
+  if (!codec) return false
+
+  const bpm = currentBpm()
+  const totalSec = totalCounts() / (bpm / 60)
+  const totalFrames = Math.max(1, Math.round(totalSec * EXPORT_FPS))
+  const savedPlayCount = playCount
+
+  // 再生中だったら止めておく（書き出し中は位置をこちらで動かすため）
+  if (playing) {
+    playing = false
+    if (hasAudio) audio.pause()
+  }
+  playBtn.textContent = '▶ 再生'
+
+  const target = new ArrayBufferTarget()
+  const muxer = new Muxer({
+    target,
+    video: { codec: codec.muxerCodec, width, height, frameRate: EXPORT_FPS },
+    fastStart: 'in-memory',
+  })
+  let encoderError = false
+  const encoder = new VideoEncoder({
+    output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+    error: () => {
+      encoderError = true
+    },
+  })
+  encoder.configure({
+    codec: codec.encoderCodec,
+    width,
+    height,
+    bitrate: 8_000_000,
+    framerate: EXPORT_FPS,
+  })
+
+  exportingActive = true
+  exportCancelRequested = false
+  playBtn.disabled = true
+  recordBtn.textContent = '書き出し中… 0%'
+
+  let completed = false
+  try {
+    for (let i = 0; i < totalFrames; i++) {
+      if (exportCancelRequested || encoderError) break
+      playCount = (i / EXPORT_FPS) * (bpm / 60)
+      applyPositions()
+      renderer.render(scene, camera)
+      const frame = new VideoFrame(canvas, {
+        timestamp: Math.round((i * 1_000_000) / EXPORT_FPS),
+        duration: Math.round(1_000_000 / EXPORT_FPS),
+      })
+      try {
+        encoder.encode(frame, { keyFrame: i % 60 === 0 })
+      } finally {
+        frame.close()
+      }
+      // エンコードが溜まってきたら少し待つ
+      while (encoder.encodeQueueSize > 5 && !exportCancelRequested && !encoderError) {
+        await new Promise((r) => setTimeout(r, 5))
+      }
+      if (i % 10 === 0) {
+        recordBtn.textContent = `書き出し中… ${Math.floor((i / totalFrames) * 100)}%`
+        await new Promise((r) => setTimeout(r, 0)) // 画面の表示を更新させる
+      }
+    }
+    if (!exportCancelRequested && !encoderError) {
+      await encoder.flush()
+      muxer.finalize()
+      completed = true
+    }
+  } catch {
+    encoderError = true
+  } finally {
+    try {
+      encoder.close()
+    } catch {
+      // すでに閉じている場合は何もしない
+    }
+    exportingActive = false
+    playBtn.disabled = false
+    recordBtn.textContent = '● 動画で書き出す'
+    // 書き出し前の再生位置に戻す（再生は止まった状態）
+    playCount = savedPlayCount
+    playing = false
+    playBtn.textContent = '▶ 再生'
+    applyPositions()
+  }
+
+  if (encoderError) return false // 失敗したら実時間録画に切り替える
+  if (completed) downloadBlob(new Blob([target.buffer], { type: 'video/mp4' }), 'mark1-video.mp4')
+  return true
+}
+
 recordBtn.addEventListener('click', () => {
-  if (recordingActive) stopRecording()
-  else startRecording()
+  if (exportingActive) {
+    exportCancelRequested = true // 高速書き出し中にもう一度押したらやめる
+    return
+  }
+  if (recordingActive) {
+    stopRecording()
+    return
+  }
+  void (async () => {
+    if (!(await tryFastExport())) startRecording()
+  })()
 })
 
 scrub.addEventListener('input', () => {
