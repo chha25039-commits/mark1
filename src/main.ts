@@ -306,6 +306,13 @@ function drawEditor() {
   ectx.fillText('奥', 6, 14)
   ectx.textAlign = 'right'
   ectx.fillText('客席側', cssW - 6, cssH - 18)
+  // 上手・下手（客席から見て左が上手、右が下手）
+  ectx.font = '13px sans-serif'
+  ectx.fillStyle = 'rgba(255,255,255,0.5)'
+  ectx.textAlign = 'left'
+  ectx.fillText('上手', 8, cssH / 2)
+  ectx.textAlign = 'right'
+  ectx.fillText('下手', cssW - 8, cssH / 2)
 
   // 1つ前のフォーメーションを影（ゴースト）で表示する（人をつかんでいる間だけ）
   if (state.current > 0 && dragging >= 0) {
@@ -801,6 +808,13 @@ function makeFloorTexture(): THREE.CanvasTexture {
   for (let i = -activeSettings.maxX; i <= activeSettings.maxX; i++) {
     g.fillText(String(i), (i * sp + W / 2) * sx, H - 10)
   }
+  // 上手・下手（客席から見て左が上手、右が下手）
+  g.fillStyle = 'rgba(255,255,255,0.45)'
+  g.font = '30px sans-serif'
+  g.textAlign = 'left'
+  g.fillText('上手', 14, H / 2 + 10)
+  g.textAlign = 'right'
+  g.fillText('下手', 1010, H / 2 + 10)
   const tex = new THREE.CanvasTexture(cv)
   tex.anisotropy = 4
   return tex
