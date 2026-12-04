@@ -1135,7 +1135,7 @@ function animate(now: number) {
     } else {
       playCount += dt * (currentBpm() / 60) // 1秒で進むカウント数
       if (playCount >= totalCounts()) {
-        if (loopCheck.checked && totalCounts() > 0) {
+        if (loopCheck.checked && !recordingActive && totalCounts() > 0) {
           playCount = 0
         } else {
           playCount = totalCounts()
@@ -1147,6 +1147,7 @@ function animate(now: number) {
     }
   }
   controls?.update()
+  if (recordingActive && !playing) stopRecording()
   if (renderer && scene && camera) renderer.render(scene, camera)
 }
 
@@ -1193,6 +1194,69 @@ $('stop-btn').addEventListener('click', () => {
   }
   playCount = 0
   applyPositions()
+})
+
+// ===== 動画の書き出し（3D再生を録画してダウンロード） =====
+const recordBtn = $<HTMLButtonElement>('record-btn')
+let recorder: MediaRecorder | null = null
+let recordedChunks: Blob[] = []
+let recordingActive = false
+let recordingMime = ''
+
+function startRecording() {
+  if (!renderer) return
+  const candidates = ['video/mp4', 'video/webm;codecs=vp9', 'video/webm']
+  recordingMime =
+    candidates.find((m) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m)) ?? ''
+  if (!recordingMime) {
+    recordBtn.textContent = 'このブラウザは動画の書き出しに未対応です'
+    return
+  }
+  recordedChunks = []
+  const stream = renderer.domElement.captureStream(30)
+  recorder = new MediaRecorder(stream, { mimeType: recordingMime, videoBitsPerSecond: 8_000_000 })
+  recorder.addEventListener('dataavailable', (ev) => {
+    if (ev.data.size > 0) recordedChunks.push(ev.data)
+  })
+  recorder.addEventListener('stop', () => {
+    const blob = new Blob(recordedChunks, { type: recordingMime.split(';')[0] })
+    const ext = recordingMime.startsWith('video/mp4') ? 'mp4' : 'webm'
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `mark1-video.${ext}`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+    recorder = null
+  })
+  // 頭から再生して録る（録画中はループしない）
+  playCount = 0
+  if (hasAudio) {
+    audio.loop = false
+    audio.currentTime = 0
+    void audio.play()
+  }
+  playing = true
+  playBtn.textContent = '⏸ 一時停止'
+  recordingActive = true
+  recordBtn.textContent = '■ 録画を終わる'
+  recorder.start(200)
+}
+
+function stopRecording() {
+  if (!recordingActive) return
+  recordingActive = false
+  recordBtn.textContent = '● 動画で書き出す'
+  if (playing) {
+    playing = false
+    playBtn.textContent = '▶ 再生'
+    if (hasAudio) audio.pause()
+  }
+  recorder?.stop()
+}
+
+recordBtn.addEventListener('click', () => {
+  if (recordingActive) stopRecording()
+  else startRecording()
 })
 
 scrub.addEventListener('input', () => {
