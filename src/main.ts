@@ -2,8 +2,8 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 
 // ===== 舞台の寸法（設定から決まる） =====
-type Settings = { maxX: number; maxZ: number }
-const DEFAULT_SETTINGS: Settings = { maxX: 6, maxZ: 3 }
+type Settings = { maxX: number; maxZ: number; showNumbers3d: boolean }
+const DEFAULT_SETTINGS: Settings = { maxX: 6, maxZ: 3, showNumbers3d: false }
 let activeSettings: Settings = { ...DEFAULT_SETTINGS }
 const spacingM = () => 0.9 // バミ間隔は90cmで固定（変わるものではない）
 const stageW = () => 2 * activeSettings.maxX * spacingM() // 横幅（m）：0からmaxX番まで両側
@@ -83,8 +83,9 @@ function normalizeSettings(s: Settings | undefined): Settings {
   if ('bamiX' in s) {
     // 旧形式（バミの本数）→ 新形式（0からの最大番号）へ変換
     const old = s as unknown as { bamiX: number; bamiZ: number }
-    return { maxX: (old.bamiX - 1) / 2, maxZ: (old.bamiZ - 1) / 2 }
+    return { maxX: (old.bamiX - 1) / 2, maxZ: (old.bamiZ - 1) / 2, showNumbers3d: false }
   }
+  if (typeof s.showNumbers3d !== 'boolean') s.showNumbers3d = false
   return s
 }
 
@@ -567,10 +568,12 @@ const menuBtn = $<HTMLButtonElement>('menu-btn')
 const settingsPanel = $('settings-panel')
 const setBamiX = $<HTMLInputElement>('set-bami-x')
 const setBamiZ = $<HTMLInputElement>('set-bami-z')
+const setShowNumbers = $<HTMLInputElement>('set-show-numbers')
 
 function syncSettingsInputs() {
   setBamiX.value = String(state.settings.maxX)
   setBamiZ.value = String(state.settings.maxZ)
+  setShowNumbers.checked = state.settings.showNumbers3d
 }
 
 menuBtn.addEventListener('click', () => {
@@ -586,6 +589,12 @@ function applySettings() {
   if (!editSection.hidden) drawEditor()
 }
 ;[setBamiX, setBamiZ].forEach((el) => el.addEventListener('change', applySettings))
+
+setShowNumbers.addEventListener('change', () => {
+  state.settings.showNumbers3d = setShowNumbers.checked
+  saveState()
+  applyNumberVisibility()
+})
 
 // ===== ナンバーの切り替え・追加・削除 =====
 const projectSelect = $<HTMLSelectElement>('project-select')
@@ -744,6 +753,11 @@ let scene: THREE.Scene | null = null
 let camera: THREE.PerspectiveCamera | null = null
 let controls: OrbitControls | null = null
 let dancerGroups: THREE.Group[] = []
+let numberSprites: THREE.Sprite[] = []
+
+function applyNumberVisibility() {
+  numberSprites.forEach((s) => (s.visible = state.settings.showNumbers3d))
+}
 let playCount = 0 // 再生位置（カウント単位）
 let playing = false
 let lastTime = 0
@@ -875,6 +889,7 @@ function rebuildDancers() {
   if (!scene) return
   dancerGroups.forEach((gr) => scene!.remove(gr))
   dancerGroups = []
+  numberSprites = []
   for (let i = 0; i < state.dancerCount; i++) {
     const color = COLORS[i % COLORS.length]
     const group = new THREE.Group()
@@ -892,7 +907,9 @@ function rebuildDancers() {
     group.add(head)
     const num = makeNumberSprite(i + 1, color)
     num.position.y = 2.0
+    num.visible = state.settings.showNumbers3d
     group.add(num)
+    numberSprites.push(num)
     scene.add(group)
     dancerGroups.push(group)
   }
