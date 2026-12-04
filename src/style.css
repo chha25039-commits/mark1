@@ -261,3 +261,46 @@ button:hover {
   text-align: center;
   font-size: 14px;
 }
+
+#shared-banner {
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+
+.shared-text {
+  margin: 0 0 10px;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.shared-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 閲覧モード内の見方切り替え（3D／2D） */
+#view-mode-3d.active,
+#view-mode-2d.active {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
+  font-weight: 700;
+}
+
+.viewer-tabs-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+#viewer-2d {
+  width: 100%;
+  display: block;
+  border-radius: 6px;
+}

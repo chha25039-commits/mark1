@@ -159,6 +159,9 @@ let state: State = {
 }
 activeSettings = state.settings
 
+// 共有リンクで開いた時（見るだけ）の印。この間は自分の保存データを書き換えない
+let sharedMode = false
+
 function extractData(s: State): ProjectData {
   return {
     dancerCount: s.dancerCount,
@@ -170,6 +173,7 @@ function extractData(s: State): ProjectData {
 }
 
 function saveState() {
+  if (sharedMode) return // 共有リンクで見ている間は、自分の保存データを上書きしない
   const active = projects.find((p) => p.id === activeId)
   if (active) active.data = extractData(state)
   const out: Store = {
@@ -477,6 +481,7 @@ function editorPos(e: PointerEvent): { px: number; py: number } {
 }
 
 editorCanvas.addEventListener('pointerdown', (e) => {
+  if (sharedMode) return // 共有リンクで見ている時は、人を動かせない
   const { px, py } = editorPos(e)
   const formation = state.formations[state.current]
   dragging = -1
@@ -894,6 +899,172 @@ audio.addEventListener('ended', () => {
 const scrub = $<HTMLInputElement>('scrub')
 const nowLabel = $('now-label')
 
+// ===== 閲覧用2Dビュー（真上からの配置図。見るだけ。通常モード・共有モード共通） =====
+const viewer2dWrap = $('viewer-2d-wrap')
+const viewer2dCanvas = $<HTMLCanvasElement>('viewer-2d')
+const vctx = viewer2dCanvas.getContext('2d')!
+const viewerTabsEl = $('viewer-tabs')
+const viewMode3dBtn = $<HTMLButtonElement>('view-mode-3d')
+const viewMode2dBtn = $<HTMLButtonElement>('view-mode-2d')
+let viewerView: '3d' | '2d' = '3d'
+
+function drawViewer2D() {
+  const dpr = window.devicePixelRatio || 1
+  const w = viewer2dCanvas.clientWidth
+  if (w === 0) return
+  const ppmV = w / stageW()
+  const sH = (w * stageD()) / stageW()
+  const h = sH + BENCH_H
+  viewer2dCanvas.width = Math.round(w * dpr)
+  viewer2dCanvas.height = Math.round(h * dpr)
+  viewer2dCanvas.style.height = `${h}px`
+  vctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  const px = (p: Pos) => ({ px: (p.x + stageW() / 2) * ppmV, py: (p.z + stageD() / 2) * ppmV })
+
+  // 舞台（配置画面と同じ見た目）
+  vctx.fillStyle = '#20242e'
+  vctx.fillRect(0, 0, w, h)
+  const sp = spacingM()
+  const halfW = stageW() / 2
+  const halfD = stageD() / 2
+  vctx.strokeStyle = 'rgba(255,255,255,0.13)'
+  vctx.lineWidth = 1
+  for (let gx = -halfW; gx <= halfW + 0.001; gx += sp) {
+    const q = px({ x: gx, z: 0 })
+    vctx.beginPath()
+    vctx.moveTo(q.px, 0)
+    vctx.lineTo(q.px, sH)
+    vctx.stroke()
+  }
+  for (let gz = -halfD; gz <= halfD + 0.001; gz += sp) {
+    const q = px({ x: 0, z: gz })
+    vctx.beginPath()
+    vctx.moveTo(0, q.py)
+    vctx.lineTo(w, q.py)
+    vctx.stroke()
+  }
+  const c = px({ x: 0, z: 0 })
+  vctx.strokeStyle = 'rgba(255,197,61,0.55)'
+  vctx.lineWidth = 2
+  vctx.beginPath()
+  vctx.moveTo(c.px, 0)
+  vctx.lineTo(c.px, sH)
+  vctx.stroke()
+  vctx.strokeStyle = 'rgba(255,255,255,0.5)'
+  vctx.lineWidth = 3
+  vctx.beginPath()
+  vctx.moveTo(0, sH - 1)
+  vctx.lineTo(w, sH - 1)
+  vctx.stroke()
+  vctx.fillStyle = 'rgba(255,255,255,0.65)'
+  vctx.font = '11px sans-serif'
+  vctx.textAlign = 'center'
+  for (let i = -activeSettings.maxX; i <= activeSettings.maxX; i++) {
+    const q = px({ x: i * sp, z: 0 })
+    vctx.fillText(String(i), q.px, sH - 6)
+  }
+  vctx.textAlign = 'left'
+  vctx.fillText('奥', 6, 14)
+  vctx.textAlign = 'right'
+  vctx.fillText('客席側', w - 6, sH - 18)
+  vctx.font = '13px sans-serif'
+  vctx.fillStyle = 'rgba(255,255,255,0.5)'
+  vctx.textAlign = 'left'
+  vctx.fillText('上手', 8, sH / 2)
+  vctx.textAlign = 'right'
+  vctx.fillText('下手', w - 8, sH / 2)
+
+  // ベンチスペース
+  vctx.fillStyle = '#14161c'
+  vctx.fillRect(0, sH, w, BENCH_H)
+  vctx.strokeStyle = 'rgba(255,255,255,0.25)'
+  vctx.lineWidth = 1
+  vctx.beginPath()
+  vctx.moveTo(0, sH + 0.5)
+  vctx.lineTo(w, sH + 0.5)
+  vctx.stroke()
+  vctx.fillStyle = 'rgba(255,255,255,0.55)'
+  vctx.font = '12px sans-serif'
+  vctx.textAlign = 'left'
+  vctx.textBaseline = 'middle'
+  vctx.fillText('ベンチ', 10, sH + BENCH_H / 2)
+  const benchRow = state.bench[state.current] ?? []
+  if (!benchRow.some(Boolean)) {
+    vctx.fillStyle = 'rgba(255,255,255,0.32)'
+    vctx.fillText('このフォーメーションでは全員出ています', 92, sH + BENCH_H / 2)
+  }
+  vctx.textBaseline = 'alphabetic'
+
+  // 人（舞台の上と、ベンチの中）
+  const formation = state.formations[state.current] ?? []
+  const drawPerson = (cx: number, cy: number, i: number) => {
+    vctx.beginPath()
+    vctx.arc(cx, cy, 15, 0, Math.PI * 2)
+    vctx.fillStyle = COLORS[i % COLORS.length]
+    vctx.fill()
+    vctx.lineWidth = 2
+    vctx.strokeStyle = 'rgba(0,0,0,0.35)'
+    vctx.stroke()
+    vctx.fillStyle = '#fff'
+    vctx.font = 'bold 13px sans-serif'
+    vctx.textAlign = 'center'
+    vctx.textBaseline = 'middle'
+    vctx.fillText(String(i + 1), cx, cy)
+    vctx.textBaseline = 'alphabetic'
+  }
+  formation.forEach((p, i) => {
+    if (benchRow[i]) return
+    const q = px(p)
+    drawPerson(q.px, q.py, i)
+  })
+  let slot = 0
+  formation.forEach((_, i) => {
+    if (!benchRow[i]) return
+    drawPerson(92 + slot * 46, sH + BENCH_H / 2, i)
+    slot++
+  })
+}
+
+function renderViewerTabs() {
+  viewerTabsEl.innerHTML = ''
+  state.formations.forEach((_, i) => {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.textContent = String(i + 1)
+    if (i === state.current) b.classList.add('active')
+    b.addEventListener('click', () => {
+      state.current = i
+      playCount = startCount(i)
+      saveState()
+      applyPositions()
+      renderViewerTabs()
+      drawViewer2D()
+    })
+    viewerTabsEl.appendChild(b)
+  })
+}
+
+function setViewerView(v: '3d' | '2d') {
+  viewerView = v
+  viewMode3dBtn.classList.toggle('active', v === '3d')
+  viewMode2dBtn.classList.toggle('active', v === '2d')
+  if (v === '2d') {
+    viewerEl.hidden = true
+    viewer2dWrap.hidden = false
+    // 今見ているフォーメーションに合わせて開く
+    state.current = blockAt(clamp(playCount, 0, totalCounts())).index
+    renderViewerTabs()
+    drawViewer2D()
+  } else {
+    viewer2dWrap.hidden = true
+    viewerEl.hidden = false
+    resizeViewer()
+    applyPositions()
+  }
+}
+viewMode3dBtn.addEventListener('click', () => setViewerView('3d'))
+viewMode2dBtn.addEventListener('click', () => setViewerView('2d'))
+
 let renderer: THREE.WebGLRenderer | null = null
 let scene: THREE.Scene | null = null
 let camera: THREE.PerspectiveCamera | null = null
@@ -1147,6 +1318,15 @@ function animate(now: number) {
         }
       }
       applyPositions()
+    }
+  }
+  // 閲覧用2Dビューでは、再生位置に合ったフォーメーションを表示する
+  if (viewerView === '2d' && !viewSection.hidden && playing) {
+    const idx = blockAt(clamp(playCount, 0, totalCounts())).index
+    if (idx !== state.current) {
+      state.current = idx
+      renderViewerTabs()
+      drawViewer2D()
     }
   }
   controls?.update()
@@ -1465,6 +1645,11 @@ function setMode(view: boolean) {
     playing = false
     playBtn.textContent = '▶ 再生'
     applyPositions()
+    if (viewerView === '2d') {
+      state.current = blockAt(clamp(playCount, 0, totalCounts())).index
+      renderViewerTabs()
+      drawViewer2D()
+    }
   } else {
     drawEditor()
   }
@@ -1476,7 +1661,123 @@ modeViewBtn.addEventListener('click', () => setMode(true))
 window.addEventListener('resize', () => {
   if (!editSection.hidden) drawEditor()
   if (!viewSection.hidden) resizeViewer()
+  if (!viewSection.hidden && viewerView === '2d') drawViewer2D()
 })
+
+// ===== 共有リンク（データをURLに埋め込んだ、見るだけのリンク） =====
+const shareBtn = $<HTMLButtonElement>('share-btn')
+const sharedBanner = $('shared-banner')
+const sharedSaveBtn = $<HTMLButtonElement>('shared-save')
+const sharedOpenBtn = $<HTMLButtonElement>('shared-open')
+
+// バイト列 ⇄ base64url（URLにそのまま入れられる形）
+function base64UrlEncode(bytes: Uint8Array): string {
+  let bin = ''
+  const chunkSize = 0x8000
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunkSize))
+  }
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+function base64UrlDecode(text: string): Uint8Array<ArrayBuffer> {
+  const b64 = text.replace(/-/g, '+').replace(/_/g, '/')
+  const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4)
+  const bin = atob(padded)
+  const bytes = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+  return bytes
+}
+
+// ナンバーのデータをURLの断片（#s= の後ろ）にする。先頭の1文字が印：g=圧縮あり、r=圧縮なし
+async function encodeSharePayload(data: ProjectData): Promise<string> {
+  const bytes = new TextEncoder().encode(JSON.stringify(data))
+  if (typeof CompressionStream !== 'undefined') {
+    try {
+      const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))
+      const packed = new Uint8Array(await new Response(stream).arrayBuffer())
+      if (packed.length > 0) return 'g' + base64UrlEncode(packed)
+    } catch {
+      // 圧縮できなければ、そのままのデータでリンクを作る
+    }
+  }
+  return 'r' + base64UrlEncode(bytes)
+}
+
+// URLの断片からナンバーのデータを復元する。読めなければ null
+async function decodeSharePayload(payload: string): Promise<ProjectData | null> {
+  try {
+    const mark = payload.charAt(0)
+    if (mark !== 'g' && mark !== 'r') return null
+    let bytes = base64UrlDecode(payload.slice(1))
+    if (mark === 'g') {
+      if (typeof DecompressionStream === 'undefined') return null
+      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
+      bytes = new Uint8Array(await new Response(stream).arrayBuffer())
+    }
+    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as ProjectData
+    return normalizeData(parsed)
+  } catch {
+    return null
+  }
+}
+
+shareBtn.addEventListener('click', async () => {
+  saveState()
+  const payload = await encodeSharePayload(extractData(state))
+  const url = `${location.href.split('#')[0]}#s=${payload}`
+  try {
+    await navigator.clipboard.writeText(url)
+    const original = shareBtn.textContent
+    shareBtn.textContent = 'コピーしました'
+    setTimeout(() => {
+      shareBtn.textContent = original
+    }, 2000)
+  } catch {
+    // クリップボードが使えない環境では、リンクを見せて自分でコピーしてもらう
+    window.prompt('このリンクをコピーして送ってください', url)
+  }
+})
+
+// 共有モードに入る：データはメモリ上だけに置き、編集系の入口を隠して閲覧に固定する
+// （2D／3Dの切り替えは閲覧モード共通のものを使う）
+function enterSharedMode(data: ProjectData) {
+  sharedMode = true
+  state = { ...data, settings: state.settings, presets: state.presets }
+  playCount = 0
+  selectedDancer = -1
+  const modeSwitch = document.querySelector('.mode-switch') as HTMLElement | null
+  if (modeSwitch) modeSwitch.style.display = 'none'
+  menuBtn.style.display = 'none'
+  settingsPanel.hidden = true
+  sharedBanner.hidden = false
+  renderTabs()
+  setMode(true)
+}
+
+sharedSaveBtn.addEventListener('click', () => {
+  // 共有されたナンバーを、自分のナンバーとして保存してから通常の画面で開き直す
+  const p: Project = { id: newId(), name: '共有されたナンバー', data: extractData(state) }
+  projects.push(p)
+  activeId = p.id
+  sharedMode = false
+  saveState()
+  history.replaceState(null, '', location.pathname + location.search)
+  location.reload()
+})
+
+sharedOpenBtn.addEventListener('click', () => {
+  // リンクの断片を消して、自分のMark1を通常どおり開き直す
+  history.replaceState(null, '', location.pathname + location.search)
+  location.reload()
+})
+
+// 起動時に #s= のリンクだったら共有モードに入る
+async function initSharedMode() {
+  if (!location.hash.startsWith('#s=')) return
+  const data = await decodeSharePayload(location.hash.slice(3))
+  if (data) enterSharedMode(data)
+}
 
 // ===== 初期化 =====
 renderProjects()
@@ -1484,3 +1785,4 @@ renderTabs()
 renderCustomPresets()
 syncSettingsInputs()
 drawEditor()
+void initSharedMode()

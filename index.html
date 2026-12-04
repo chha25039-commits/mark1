@@ -35,16 +35,27 @@
           <button id="export-btn" type="button">書き出し（JSON）</button>
           <button id="import-btn" type="button">読み込み</button>
           <input id="import-file" type="file" accept=".json,application/json" hidden />
+          <button id="share-btn" type="button">共有リンクをコピー</button>
         </div>
         <p class="hint">作ったフォーメーションは、このブラウザの中に自動で保存されています。別の端末で開きたい時や、消えるのが怖い時は書き出してください。読み込むと今のデータは置き換わります。</p>
+        <p class="hint">共有リンクをコピーすると、今開いているナンバーを見るためのリンクが作れます。リンクを送った相手は、ログインなしで3Dの再生だけ見られます（曲のファイルは含まれません）。</p>
       </div>
     </section>
 
     <main>
+      <!-- 共有リンクで開いた時の案内（見るだけ） -->
+      <div id="shared-banner" hidden>
+        <p class="shared-text">共有されたナンバーを表示しています。見るだけの画面なので、並びを変えることはできません。曲に合わせて見たい時は、下の「曲ファイルを選ぶ」から自分の曲ファイルを選んでください。</p>
+        <div class="shared-actions">
+          <button id="shared-save" type="button">自分のナンバーとして保存する</button>
+          <button id="shared-open" type="button">自分のMark1を開く</button>
+        </div>
+      </div>
+
       <!-- 配置モード -->
       <section id="edit-section">
         <div class="toolbar">
-          <div class="group">
+          <div class="group group-project">
             <span class="label">ナンバー</span>
             <select id="project-select"></select>
             <button id="project-add-open" type="button">＋新規</button>
@@ -55,24 +66,24 @@
             </span>
             <button id="project-remove" type="button">削除</button>
           </div>
-          <div class="group">
+          <div class="group group-formation">
             <span class="label">フォーメーション</span>
             <div id="formation-tabs" class="tabs"></div>
             <button id="formation-add" type="button">＋追加</button>
             <button id="formation-remove" type="button">削除</button>
           </div>
-          <div class="group">
+          <div class="group group-dancers">
             <span class="label">人数</span>
             <button id="dancer-remove" type="button">−</button>
             <span id="dancer-count">6人</span>
             <button id="dancer-add" type="button">＋</button>
           </div>
-          <div class="group">
+          <div class="group group-length">
             <span class="label">このフォーメーション</span>
             <span id="len-info" class="hint">開始 1カウント目</span>
             <label>長さ <input id="len-input" type="number" value="8" min="1" max="64" step="1" /> カウント</label>
           </div>
-          <div class="group">
+          <div class="group group-presets">
             <span class="label">並びの型</span>
             <button class="preset" data-preset="line" type="button">一列</button>
             <button class="preset" data-preset="vee" type="button">V字</button>
@@ -89,13 +100,18 @@
         </div>
         <div class="stage-wrap">
           <canvas id="editor"></canvas>
-          <div class="stage-caption">上が舞台奥 ／ 下が客席側。数字はバミ（センターが0）。人をドラッグで動かせます。人をつかんでいる間だけ、半透明の丸で1つ前のフォーメーションが出ます。左が上手（かみて）、右が下手（しもて）です。下のベンチに人をドラッグすると、そのフォーメーションではお休み（3Dでは下手の袖で待機）になります。</div>
+          <div id="edit-caption" class="stage-caption">上が舞台奥 ／ 下が客席側。数字はバミ（センターが0）。人をドラッグで動かせます。人をつかんでいる間だけ、半透明の丸で1つ前のフォーメーションが出ます。左が上手（かみて）、右が下手（しもて）です。下のベンチに人をドラッグすると、そのフォーメーションではお休み（3Dでは下手の袖で待機）になります。</div>
         </div>
       </section>
 
       <!-- 閲覧モード -->
       <section id="view-section" hidden>
         <div class="toolbar">
+          <div class="group">
+            <span class="label">見方</span>
+            <button id="view-mode-3d" type="button" class="active">3Dで見る</button>
+            <button id="view-mode-2d" type="button">2Dで見る（真上から）</button>
+          </div>
           <div class="group">
             <button id="play-btn" type="button">▶ 再生</button>
             <button id="stop-btn" type="button">最初に戻る</button>
@@ -134,6 +150,14 @@
         </div>
         <div class="stage-wrap">
           <div id="viewer"></div>
+          <div id="viewer-2d-wrap" hidden>
+            <div class="viewer-tabs-row">
+              <span class="label">フォーメーション</span>
+              <div id="viewer-tabs" class="tabs"></div>
+            </div>
+            <canvas id="viewer-2d"></canvas>
+            <div class="stage-caption">真上から見た配置図です。番号を押すと、そのフォーメーションに切り替わります。下のベンチは、そのフォーメーションではお休みの人です。この画面では並びは変えられません。</div>
+          </div>
           <div class="stage-caption"><span id="now-label">フォーメーション1</span> ／ <span id="count-label">1カウント目</span> ／ 手前が客席側</div>
         </div>
         <div class="scrub-row">
