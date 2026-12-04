@@ -306,6 +306,44 @@ function drawEditor() {
   ectx.textAlign = 'right'
   ectx.fillText('客席側', cssW - 6, cssH - 18)
 
+  // 1つ前のフォーメーションを影（ゴースト）で表示する
+  if (state.current > 0) {
+    const prev = state.formations[state.current - 1]
+    // 選択中の人だけ、前の位置と今の位置を薄い線でつなぐ
+    if (selectedDancer >= 0 && prev[selectedDancer] && state.formations[state.current][selectedDancer]) {
+      const a = toPx(prev[selectedDancer])
+      const b = toPx(state.formations[state.current][selectedDancer])
+      ectx.strokeStyle = 'rgba(255,255,255,0.3)'
+      ectx.lineWidth = 1.5
+      ectx.setLineDash([3, 4])
+      ectx.beginPath()
+      ectx.moveTo(a.px, a.py)
+      ectx.lineTo(b.px, b.py)
+      ectx.stroke()
+      ectx.setLineDash([])
+    }
+    prev.forEach((p, i) => {
+      const { px, py } = toPx(p)
+      ectx.beginPath()
+      ectx.arc(px, py, 15, 0, Math.PI * 2)
+      ectx.globalAlpha = 0.22
+      ectx.fillStyle = COLORS[i % COLORS.length]
+      ectx.fill()
+      ectx.globalAlpha = 1
+      ectx.lineWidth = 1.5
+      ectx.strokeStyle = 'rgba(255,255,255,0.45)'
+      ectx.setLineDash([4, 3])
+      ectx.stroke()
+      ectx.setLineDash([])
+      ectx.fillStyle = 'rgba(255,255,255,0.55)'
+      ectx.font = 'bold 13px sans-serif'
+      ectx.textAlign = 'center'
+      ectx.textBaseline = 'middle'
+      ectx.fillText(String(i + 1), px, py)
+      ectx.textBaseline = 'alphabetic'
+    })
+  }
+
   // ダンサー
   const formation = state.formations[state.current]
   formation.forEach((p, i) => {
@@ -787,7 +825,7 @@ function buildViewer() {
   scene.background = new THREE.Color('#14161c')
 
   camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200)
-  camera.position.set(0, 2.2, 10.5)
+  camera.position.set(0, 6.5, 11.5)
 
   controls = new OrbitControls(camera, renderer.domElement)
   controls.target.set(0, 0.8, 0)
@@ -996,8 +1034,8 @@ scrub.addEventListener('input', () => {
 
 function setCamera(kind: string) {
   if (!camera || !controls) return
-  // 客席は段々になっているので、少し上から見下ろす角度にする
-  if (kind === 'front') camera.position.set(0, 4.2, 11)
+  // 客席は段々になっているので、上から見下ろす角度にする（2026-12-04 本人の要望でさらに高くした）
+  if (kind === 'front') camera.position.set(0, 6.5, 11.5)
   else if (kind === 'top') camera.position.set(0, 14, 0.01)
   else camera.position.set(7.5, 5.5, 8)
   controls.target.set(0, 0.8, 0)
