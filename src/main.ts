@@ -306,8 +306,8 @@ function drawEditor() {
   ectx.textAlign = 'right'
   ectx.fillText('客席側', cssW - 6, cssH - 18)
 
-  // 1つ前のフォーメーションを影（ゴースト）で表示する
-  if (state.current > 0) {
+  // 1つ前のフォーメーションを影（ゴースト）で表示する（人をつかんでいる間だけ）
+  if (state.current > 0 && dragging >= 0) {
     const prev = state.formations[state.current - 1]
     // 選択中の人だけ、前の位置と今の位置を薄い線でつなぐ
     if (selectedDancer >= 0 && prev[selectedDancer] && state.formations[state.current][selectedDancer]) {
