@@ -20,6 +20,7 @@ type Preset = { name: string; positions: Pos[] }
 type State = {
   dancerCount: number
   formations: Pos[][]
+  bench: boolean[][] // フォーメーションごと・人ごとのベンチ（そのフォーメーションでは出ない）
   durations: number[] // フォーメーションごとの長さ（カウント）
   current: number
   settings: Settings
@@ -41,9 +42,11 @@ function veePositions(n: number): Pos[] {
 }
 
 function defaultState(): State {
+  const formations = [linePositions(6), veePositions(6)]
   return {
     dancerCount: 6,
-    formations: [linePositions(6), veePositions(6)],
+    formations,
+    bench: formations.map((f) => f.map(() => false)),
     durations: [8, 8],
     current: 0,
     settings: { ...DEFAULT_SETTINGS },
@@ -52,7 +55,7 @@ function defaultState(): State {
 }
 
 // ===== ナンバー（プロジェクト）ごとの保存 =====
-type ProjectData = Pick<State, 'dancerCount' | 'formations' | 'durations' | 'current'>
+type ProjectData = Pick<State, 'dancerCount' | 'formations' | 'bench' | 'durations' | 'current'>
 type Project = { id: string; name: string; data: ProjectData }
 type Store = { projects: Project[]; activeId: string; settings: Settings; presets: Preset[] }
 
@@ -63,6 +66,7 @@ function defaultProjectData(): ProjectData {
   return {
     dancerCount: s.dancerCount,
     formations: s.formations,
+    bench: s.bench,
     durations: s.durations,
     current: s.current,
   }
@@ -72,6 +76,15 @@ function normalizeData(d: ProjectData): ProjectData {
   if (!d.formations?.length || !d.dancerCount) return defaultProjectData()
   if (!Array.isArray(d.durations) || d.durations.length !== d.formations.length) {
     d.durations = d.formations.map(() => 8)
+  }
+  if (!Array.isArray(d.bench) || d.bench.length !== d.formations.length) {
+    d.bench = d.formations.map((f) => f.map(() => false))
+  } else {
+    d.bench = d.bench.map((row, fi) => {
+      const out = (Array.isArray(row) ? row : []).slice(0, d.formations[fi].length).map(Boolean)
+      while (out.length < d.formations[fi].length) out.push(false)
+      return out
+    })
   }
   // 注：ここは clamp の定義より前に実行されるので Math.min/max を使う
   d.current = Math.min(Math.max(d.current || 0, 0), d.formations.length - 1)
@@ -116,6 +129,7 @@ function loadStore(): Store {
       const data = normalizeData({
         dancerCount: parsed.dancerCount,
         formations: parsed.formations,
+        bench: parsed.bench,
         durations: parsed.durations,
         current: parsed.current,
       })
@@ -148,6 +162,7 @@ function extractData(s: State): ProjectData {
   return {
     dancerCount: s.dancerCount,
     formations: s.formations,
+    bench: s.bench,
     durations: s.durations,
     current: s.current,
   }
@@ -206,6 +221,8 @@ const ectx = editorCanvas.getContext('2d')!
 // ===== 配置モード（2Dエディタ） =====
 let cssW = 0
 let cssH = 0
+let stagePxH = 0 // 舞台部分の高さ（px）。キャンバスの下部はベンチ
+const BENCH_H = 62 // ベンチスペースの高さ（px）
 const ppm = () => cssW / stageW() // 1メートルあたりのpx
 
 function toPx(p: Pos) {
@@ -215,12 +232,21 @@ function toStage(px: number, py: number): Pos {
   return { x: px / ppm() - stageW() / 2, z: py / ppm() - stageD() / 2 }
 }
 
+// ベンチに入っている人の置き場所（左から詰めて並べる）
+function benchSlotPos(i: number): { px: number; py: number } | null {
+  if (!state.bench[state.current]?.[i]) return null
+  let slot = 0
+  for (let k = 0; k < i; k++) if (state.bench[state.current][k]) slot++
+  return { px: 92 + slot * 46, py: stagePxH + BENCH_H / 2 }
+}
+
 function drawEditor() {
   const dpr = window.devicePixelRatio || 1
   const w = editorCanvas.clientWidth
   if (w === 0) return
   cssW = w
-  cssH = (w * stageD()) / stageW()
+  stagePxH = (w * stageD()) / stageW()
+  cssH = stagePxH + BENCH_H
   editorCanvas.width = Math.round(w * dpr)
   editorCanvas.height = Math.round(cssH * dpr)
   editorCanvas.style.height = `${cssH}px`
@@ -240,7 +266,7 @@ function drawEditor() {
     const { px } = toPx({ x: gx, z: 0 })
     ectx.beginPath()
     ectx.moveTo(px, 0)
-    ectx.lineTo(px, cssH)
+    ectx.lineTo(px, stagePxH)
     ectx.stroke()
   }
   for (let gz = -halfD; gz <= halfD + 0.001; gz += sp) {
@@ -253,7 +279,7 @@ function drawEditor() {
   // ドラッグ中の人がバミの線に乗った時だけ、その線を赤くする
   const onX = new Set<number>()
   const onZ = new Set<number>()
-  if (dragging >= 0) {
+  if (dragging >= 0 && !dragFromBench) {
     const p = state.formations[state.current][dragging]
     if (p) {
       const ix = Math.round(p.x / sp)
@@ -268,7 +294,7 @@ function drawEditor() {
     const { px } = toPx({ x: i * sp, z: 0 })
     ectx.beginPath()
     ectx.moveTo(px, 0)
-    ectx.lineTo(px, cssH)
+    ectx.lineTo(px, stagePxH)
     ectx.stroke()
   })
   onZ.forEach((j) => {
@@ -284,14 +310,14 @@ function drawEditor() {
   ectx.lineWidth = 2
   ectx.beginPath()
   ectx.moveTo(c.px, 0)
-  ectx.lineTo(c.px, cssH)
+  ectx.lineTo(c.px, stagePxH)
   ectx.stroke()
   // 客席側の縁
   ectx.strokeStyle = 'rgba(255,255,255,0.5)'
   ectx.lineWidth = 3
   ectx.beginPath()
-  ectx.moveTo(0, cssH - 1)
-  ectx.lineTo(cssW, cssH - 1)
+  ectx.moveTo(0, stagePxH - 1)
+  ectx.lineTo(cssW, stagePxH - 1)
   ectx.stroke()
 
   // バミの数字（客席側の縁）
@@ -300,25 +326,51 @@ function drawEditor() {
   ectx.textAlign = 'center'
   for (let i = -activeSettings.maxX; i <= activeSettings.maxX; i++) {
     const { px } = toPx({ x: i * sp, z: 0 })
-    ectx.fillText(String(i), px, cssH - 6)
+    ectx.fillText(String(i), px, stagePxH - 6)
   }
   ectx.textAlign = 'left'
   ectx.fillText('奥', 6, 14)
   ectx.textAlign = 'right'
-  ectx.fillText('客席側', cssW - 6, cssH - 18)
+  ectx.fillText('客席側', cssW - 6, stagePxH - 18)
   // 上手・下手（客席から見て左が上手、右が下手）
   ectx.font = '13px sans-serif'
   ectx.fillStyle = 'rgba(255,255,255,0.5)'
   ectx.textAlign = 'left'
-  ectx.fillText('上手', 8, cssH / 2)
+  ectx.fillText('上手', 8, stagePxH / 2)
   ectx.textAlign = 'right'
-  ectx.fillText('下手', cssW - 8, cssH / 2)
+  ectx.fillText('下手', cssW - 8, stagePxH / 2)
+
+  // ベンチスペース（このフォーメーションでは出ない人の保管場所）
+  ectx.fillStyle = '#14161c'
+  ectx.fillRect(0, stagePxH, cssW, BENCH_H)
+  ectx.strokeStyle = dragging >= 0 && !dragFromBench ? 'rgba(255,197,61,0.9)' : 'rgba(255,255,255,0.25)'
+  ectx.lineWidth = dragging >= 0 && !dragFromBench ? 2 : 1
+  ectx.beginPath()
+  ectx.moveTo(0, stagePxH + 0.5)
+  ectx.lineTo(cssW, stagePxH + 0.5)
+  ectx.stroke()
+  ectx.fillStyle = 'rgba(255,255,255,0.55)'
+  ectx.font = '12px sans-serif'
+  ectx.textAlign = 'left'
+  ectx.textBaseline = 'middle'
+  ectx.fillText('ベンチ', 10, stagePxH + BENCH_H / 2)
+  if (!state.bench[state.current]?.some(Boolean)) {
+    ectx.fillStyle = 'rgba(255,255,255,0.32)'
+    ectx.fillText('ここにドラッグすると、このフォーメーションではお休み', 92, stagePxH + BENCH_H / 2)
+  }
+  ectx.textBaseline = 'alphabetic'
 
   // 1つ前のフォーメーションを影（ゴースト）で表示する（人をつかんでいる間だけ）
   if (state.current > 0 && dragging >= 0) {
     const prev = state.formations[state.current - 1]
     // 選択中の人だけ、前の位置と今の位置を薄い線でつなぐ
-    if (selectedDancer >= 0 && prev[selectedDancer] && state.formations[state.current][selectedDancer]) {
+    if (
+      selectedDancer >= 0 &&
+      !dragFromBench &&
+      !state.bench[state.current - 1]?.[selectedDancer] &&
+      prev[selectedDancer] &&
+      state.formations[state.current][selectedDancer]
+    ) {
       const a = toPx(prev[selectedDancer])
       const b = toPx(state.formations[state.current][selectedDancer])
       ectx.strokeStyle = 'rgba(255,255,255,0.3)'
@@ -331,6 +383,7 @@ function drawEditor() {
       ectx.setLineDash([])
     }
     prev.forEach((p, i) => {
+      if (state.bench[state.current - 1]?.[i]) return // 前のフォーメーションでベンチだった人は影も出さない
       const { px, py } = toPx(p)
       ectx.beginPath()
       ectx.arc(px, py, 15, 0, Math.PI * 2)
@@ -352,9 +405,11 @@ function drawEditor() {
     })
   }
 
-  // ダンサー
+  // ダンサー（舞台の上）
   const formation = state.formations[state.current]
   formation.forEach((p, i) => {
+    if (state.bench[state.current]?.[i]) return // ベンチの人は下のスペースに描く
+    if (dragFromBench && i === dragging) return // ベンチからつかみ中はポインタ位置に描く
     const { px, py } = toPx(p)
     ectx.beginPath()
     ectx.arc(px, py, 15, 0, Math.PI * 2)
@@ -370,10 +425,50 @@ function drawEditor() {
     ectx.fillText(String(i + 1), px, py)
     ectx.textBaseline = 'alphabetic'
   })
+
+  // ベンチの人
+  formation.forEach((_, i) => {
+    if (!state.bench[state.current]?.[i]) return
+    if (dragFromBench && i === dragging) return
+    const s = benchSlotPos(i)
+    if (!s) return
+    ectx.beginPath()
+    ectx.arc(s.px, s.py, 15, 0, Math.PI * 2)
+    ectx.fillStyle = COLORS[i % COLORS.length]
+    ectx.fill()
+    ectx.lineWidth = 2
+    ectx.strokeStyle = 'rgba(0,0,0,0.35)'
+    ectx.stroke()
+    ectx.fillStyle = '#fff'
+    ectx.font = 'bold 13px sans-serif'
+    ectx.textAlign = 'center'
+    ectx.textBaseline = 'middle'
+    ectx.fillText(String(i + 1), s.px, s.py)
+    ectx.textBaseline = 'alphabetic'
+  })
+
+  // ベンチからつかんでいる人はポインタの位置に描く
+  if (dragFromBench && dragging >= 0) {
+    ectx.beginPath()
+    ectx.arc(dragPoint.px, dragPoint.py, 15, 0, Math.PI * 2)
+    ectx.fillStyle = COLORS[dragging % COLORS.length]
+    ectx.fill()
+    ectx.lineWidth = 2
+    ectx.strokeStyle = '#fff'
+    ectx.stroke()
+    ectx.fillStyle = '#fff'
+    ectx.font = 'bold 13px sans-serif'
+    ectx.textAlign = 'center'
+    ectx.textBaseline = 'middle'
+    ectx.fillText(String(dragging + 1), dragPoint.px, dragPoint.py)
+    ectx.textBaseline = 'alphabetic'
+  }
 }
 
 let selectedDancer = -1
 let dragging = -1
+let dragFromBench = false
+let dragPoint = { px: 0, py: 0 }
 
 function editorPos(e: PointerEvent): { px: number; py: number } {
   const rect = editorCanvas.getBoundingClientRect()
@@ -384,14 +479,28 @@ editorCanvas.addEventListener('pointerdown', (e) => {
   const { px, py } = editorPos(e)
   const formation = state.formations[state.current]
   dragging = -1
+  dragFromBench = false
+  // ベンチの人を先に判定する
   for (let i = formation.length - 1; i >= 0; i--) {
-    const p = toPx(formation[i])
-    if (Math.hypot(p.px - px, p.py - py) <= 17) {
+    const s = benchSlotPos(i)
+    if (s && Math.hypot(s.px - px, s.py - py) <= 17) {
       dragging = i
+      dragFromBench = true
       break
     }
   }
+  if (dragging < 0) {
+    for (let i = formation.length - 1; i >= 0; i--) {
+      if (state.bench[state.current]?.[i]) continue
+      const p = toPx(formation[i])
+      if (Math.hypot(p.px - px, p.py - py) <= 17) {
+        dragging = i
+        break
+      }
+    }
+  }
   selectedDancer = dragging
+  dragPoint = { px, py }
   if (dragging >= 0) {
     editorCanvas.setPointerCapture(e.pointerId)
     editorCanvas.style.cursor = 'grabbing'
@@ -402,22 +511,43 @@ editorCanvas.addEventListener('pointerdown', (e) => {
 editorCanvas.addEventListener('pointermove', (e) => {
   if (dragging < 0) return
   const { px, py } = editorPos(e)
-  const s = toStage(px, py)
-  state.formations[state.current][dragging] = {
-    x: clamp(snap(s.x), -stageW() / 2 + 0.3, stageW() / 2 - 0.3),
-    z: clamp(snap(s.z), -stageD() / 2 + 0.3, stageD() / 2 - 0.3),
+  dragPoint = { px, py }
+  if (!dragFromBench) {
+    const s = toStage(px, py)
+    state.formations[state.current][dragging] = {
+      x: clamp(snap(s.x), -stageW() / 2 + 0.3, stageW() / 2 - 0.3),
+      z: clamp(snap(s.z), -stageD() / 2 + 0.3, stageD() / 2 - 0.3),
+    }
   }
   drawEditor()
 })
 
-const endDrag = () => {
-  if (dragging >= 0) saveState()
+const endDrag = (e?: PointerEvent) => {
+  if (dragging >= 0) {
+    const py = e ? editorPos(e).py : dragPoint.py
+    if (dragFromBench) {
+      // ベンチから舞台に離したら出場、ベンチ内で離したらそのまま
+      if (py <= stagePxH) {
+        const s = toStage(dragPoint.px, dragPoint.py)
+        state.formations[state.current][dragging] = {
+          x: clamp(snap(s.x), -stageW() / 2 + 0.3, stageW() / 2 - 0.3),
+          z: clamp(snap(s.z), -stageD() / 2 + 0.3, stageD() / 2 - 0.3),
+        }
+        state.bench[state.current][dragging] = false
+      }
+    } else if (py > stagePxH) {
+      // 舞台からベンチに離したら、このフォーメーションではお休み
+      state.bench[state.current][dragging] = true
+    }
+    saveState()
+  }
   dragging = -1
+  dragFromBench = false
   editorCanvas.style.cursor = 'grab'
   drawEditor() // 離した瞬間に赤い線を消す
 }
-editorCanvas.addEventListener('pointerup', endDrag)
-editorCanvas.addEventListener('pointercancel', endDrag)
+editorCanvas.addEventListener('pointerup', (e) => endDrag(e))
+editorCanvas.addEventListener('pointercancel', () => endDrag())
 
 // ===== フォーメーション／人数の操作 =====
 function renderTabs() {
@@ -444,6 +574,7 @@ function renderTabs() {
 $('formation-add').addEventListener('click', () => {
   const last = state.formations[state.formations.length - 1]
   state.formations.push(last.map((p) => ({ ...p })))
+  state.bench.push([...(state.bench[state.bench.length - 1] ?? last.map(() => false))])
   state.durations.push(8)
   state.current = state.formations.length - 1
   saveState()
@@ -454,6 +585,7 @@ $('formation-add').addEventListener('click', () => {
 $('formation-remove').addEventListener('click', () => {
   if (state.formations.length <= 1) return
   state.formations.splice(state.current, 1)
+  state.bench.splice(state.current, 1)
   state.durations.splice(state.current, 1)
   state.current = Math.max(0, state.current - 1)
   saveState()
@@ -467,6 +599,7 @@ $('dancer-add').addEventListener('click', () => {
   state.formations.forEach((f, fi) => {
     f.push({ x: (fi % 2 === 0 ? -1 : 1) * (state.dancerCount % 3), z: fi % 2 === 0 ? -1 : 1 })
   })
+  state.bench.forEach((b) => b.push(false))
   saveState()
   renderTabs()
   drawEditor()
@@ -476,6 +609,7 @@ $('dancer-remove').addEventListener('click', () => {
   if (state.dancerCount <= 1) return
   state.dancerCount--
   state.formations.forEach((f) => f.pop())
+  state.bench.forEach((b) => b.pop())
   if (selectedDancer >= state.dancerCount) selectedDancer = -1
   saveState()
   renderTabs()
@@ -505,6 +639,7 @@ function applyPreset(kind: string) {
     }
   }
   state.formations[state.current] = positions
+  state.bench[state.current] = positions.map(() => false) // 型を当てたら全員出場
   saveState()
   drawEditor()
 }
@@ -528,7 +663,10 @@ function renderCustomPresets() {
     b.addEventListener('click', () => {
       const cur = state.formations[state.current]
       preset.positions.forEach((p, i) => {
-        if (i < cur.length) cur[i] = { ...p }
+        if (i < cur.length) {
+          cur[i] = { ...p }
+          state.bench[state.current][i] = false // 型を当てた人は出場
+        }
       })
       saveState()
       drawEditor()
@@ -947,6 +1085,12 @@ function blockAt(count: number): { index: number; local: number } {
   return { index: 0, local: 0 }
 }
 
+// ベンチの人の待機場所（3Dでは下手の袖に並ぶ）
+const wingPos = (i: number): Pos => ({
+  x: stageW() / 2 + 1.1,
+  z: (i - (state.dancerCount - 1) / 2) * 0.6,
+})
+
 function applyPositions() {
   const total = totalCounts()
   const c = clamp(playCount, 0, total)
@@ -954,6 +1098,7 @@ function applyPositions() {
   // 区間の頭 travelCounts カウントで、前のフォーメーションから移動してくる
   let from = state.formations[index]
   let to = state.formations[index]
+  const fromIndex = index > 0 ? index - 1 : index
   let e = 1
   if (index > 0) {
     from = state.formations[index - 1]
@@ -962,8 +1107,8 @@ function applyPositions() {
     e = moveFrac * moveFrac * (3 - 2 * moveFrac) // 滑らかに（smoothstep）
   }
   dancerGroups.forEach((group, i) => {
-    const a = from[i] ?? { x: 0, z: 0 }
-    const b = to[i] ?? a
+    const a = state.bench[fromIndex]?.[i] ? wingPos(i) : (from[i] ?? { x: 0, z: 0 })
+    const b = state.bench[index]?.[i] ? wingPos(i) : (to[i] ?? a)
     group.position.set(a.x + (b.x - a.x) * e, 0, a.z + (b.z - a.z) * e)
   })
   if (index === 0 || local >= travelCounts) {
