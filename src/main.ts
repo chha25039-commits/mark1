@@ -486,22 +486,31 @@ editorCanvas.addEventListener('pointerdown', (e) => {
   const formation = state.formations[state.current]
   dragging = -1
   dragFromBench = false
-  // ベンチの人を先に判定する
-  for (let i = formation.length - 1; i >= 0; i--) {
+  // 当たり判定はバミ間隔（px）の約0.45倍。最低22px・最大34pxに収める
+  const hitR = Math.min(34, Math.max(22, ppm() * spacingM() * 0.45))
+  // ベンチはスロット間隔46pxの半分（23px）を超えないよう抑える
+  const benchHitR = Math.min(hitR, 22)
+  // ベンチの人を先に判定する（半径内で中心が最も近い人を選ぶ）
+  let bestD = Infinity
+  for (let i = 0; i < formation.length; i++) {
     const s = benchSlotPos(i)
-    if (s && Math.hypot(s.px - px, s.py - py) <= 17) {
+    if (!s) continue
+    const d = Math.hypot(s.px - px, s.py - py)
+    if (d <= benchHitR && d < bestD) {
+      bestD = d
       dragging = i
       dragFromBench = true
-      break
     }
   }
   if (dragging < 0) {
-    for (let i = formation.length - 1; i >= 0; i--) {
+    bestD = Infinity
+    for (let i = 0; i < formation.length; i++) {
       if (state.bench[state.current]?.[i]) continue
       const p = toPx(formation[i])
-      if (Math.hypot(p.px - px, p.py - py) <= 17) {
+      const d = Math.hypot(p.px - px, p.py - py)
+      if (d <= hitR && d < bestD) {
+        bestD = d
         dragging = i
-        break
       }
     }
   }
