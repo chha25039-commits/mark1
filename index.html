@@ -9,14 +9,81 @@
   <body>
     <header>
       <h1>Mark1</h1>
-      <div class="header-right">
+      <button id="menu-btn" type="button" aria-label="メニューを開く">☰</button>
+    </header>
+
+    <!-- メニュー（右から出るパネル。操作は全部ここに集約する） -->
+    <div id="menu-overlay" hidden></div>
+    <aside id="menu-panel" hidden aria-label="メニュー">
+      <div class="menu-head">
+        <span class="menu-title">メニュー</span>
+        <button id="menu-close" type="button" aria-label="メニューを閉じる">✕</button>
+      </div>
+
+      <div class="menu-section">
+        <span class="label">モード</span>
         <div class="mode-switch" role="tablist">
           <button id="mode-edit" class="mode-btn active" type="button">配置モード</button>
           <button id="mode-view" class="mode-btn" type="button">閲覧モード（3D）</button>
         </div>
-        <button id="menu-btn" type="button" aria-label="設定">☰ 設定</button>
       </div>
-    </header>
+
+      <div class="menu-section">
+        <span class="label">ナンバー</span>
+        <div class="group">
+          <select id="project-select"></select>
+          <button id="project-add-open" type="button">＋新規</button>
+          <span id="project-add-form" hidden>
+            <input id="project-name" type="text" placeholder="ナンバーの名前" maxlength="30" />
+            <button id="project-add" type="button">作る</button>
+            <button id="project-add-cancel" type="button">やめる</button>
+          </span>
+          <button id="project-remove" type="button">削除</button>
+        </div>
+      </div>
+
+      <div class="menu-section">
+        <span class="label">人数</span>
+        <div class="group">
+          <button id="dancer-remove" type="button">−</button>
+          <span id="dancer-count">6人</span>
+          <button id="dancer-add" type="button">＋</button>
+        </div>
+      </div>
+
+      <div class="menu-section">
+        <span class="label">このフォーメーション</span>
+        <div class="group">
+          <span id="len-info" class="hint">開始 1カウント目</span>
+          <label>長さ <input id="len-input" type="number" value="8" min="1" max="64" step="1" /> カウント</label>
+        </div>
+        <div class="group">
+          <button id="formation-remove" type="button">このフォーメーションを削除</button>
+        </div>
+      </div>
+
+      <div class="menu-section">
+        <span class="label">並びの型</span>
+        <div class="group">
+          <button class="preset" data-preset="line" type="button">一列</button>
+          <button class="preset" data-preset="vee" type="button">V字</button>
+          <button class="preset" data-preset="circle" type="button">円</button>
+          <button class="preset" data-preset="scatter" type="button">バラけ</button>
+          <span id="custom-presets"></span>
+          <button id="preset-save-open" type="button">＋今の形を型に保存</button>
+          <span id="preset-save-form" hidden>
+            <input id="preset-name" type="text" placeholder="型の名前" maxlength="20" />
+            <button id="preset-save" type="button">保存</button>
+            <button id="preset-cancel" type="button">やめる</button>
+          </span>
+        </div>
+      </div>
+
+      <div class="menu-section">
+        <button id="settings-open" type="button">設定を開く（舞台の大きさ・データ）</button>
+        <p class="hint">使い方：上が舞台奥 ／ 下が客席側。数字はバミ（センターが0）。人をドラッグで動かせます。2本指でつまむとステージを拡大でき、拡大中はステージの空き地をドラッグすると表示位置を動かせます。ダブルタップで元の大きさに戻ります。人をつかんでいる間だけ、半透明の丸で1つ前のフォーメーションが出ます。左が上手（かみて）、右が下手（しもて）です。下のベンチに人をドラッグすると、そのフォーメーションではお休み（3Dでは下手の袖で待機）になります。</p>
+      </div>
+    </aside>
 
     <section id="settings-panel" hidden>
       <div class="settings-inner">
@@ -39,6 +106,9 @@
         </div>
         <p class="hint">作ったフォーメーションは、このブラウザの中に自動で保存されています。別の端末で開きたい時や、消えるのが怖い時は書き出してください。読み込むと今のデータは置き換わります。</p>
         <p class="hint">共有リンクをコピーすると、今開いているナンバーを見るためのリンクが作れます。リンクを送った相手は、ログインなしで3Dの再生だけ見られます（曲のファイルは含まれません）。</p>
+        <div class="settings-grid">
+          <button id="settings-close" type="button">設定を閉じる</button>
+        </div>
       </div>
     </section>
 
@@ -54,53 +124,12 @@
 
       <!-- 配置モード -->
       <section id="edit-section">
-        <div class="toolbar">
-          <div class="group group-project">
-            <span class="label">ナンバー</span>
-            <select id="project-select"></select>
-            <button id="project-add-open" type="button">＋新規</button>
-            <span id="project-add-form" hidden>
-              <input id="project-name" type="text" placeholder="ナンバーの名前" maxlength="30" />
-              <button id="project-add" type="button">作る</button>
-              <button id="project-add-cancel" type="button">やめる</button>
-            </span>
-            <button id="project-remove" type="button">削除</button>
-          </div>
-          <div class="group group-formation">
-            <span class="label">フォーメーション</span>
-            <div id="formation-tabs" class="tabs"></div>
-            <button id="formation-add" type="button">＋追加</button>
-            <button id="formation-remove" type="button">削除</button>
-          </div>
-          <div class="group group-dancers">
-            <span class="label">人数</span>
-            <button id="dancer-remove" type="button">−</button>
-            <span id="dancer-count">6人</span>
-            <button id="dancer-add" type="button">＋</button>
-          </div>
-          <div class="group group-length">
-            <span class="label">このフォーメーション</span>
-            <span id="len-info" class="hint">開始 1カウント目</span>
-            <label>長さ <input id="len-input" type="number" value="8" min="1" max="64" step="1" /> カウント</label>
-          </div>
-          <div class="group group-presets">
-            <span class="label">並びの型</span>
-            <button class="preset" data-preset="line" type="button">一列</button>
-            <button class="preset" data-preset="vee" type="button">V字</button>
-            <button class="preset" data-preset="circle" type="button">円</button>
-            <button class="preset" data-preset="scatter" type="button">バラけ</button>
-            <span id="custom-presets"></span>
-            <button id="preset-save-open" type="button">＋今の形を型に保存</button>
-            <span id="preset-save-form" hidden>
-              <input id="preset-name" type="text" placeholder="型の名前" maxlength="20" />
-              <button id="preset-save" type="button">保存</button>
-              <button id="preset-cancel" type="button">やめる</button>
-            </span>
-          </div>
-        </div>
         <div class="stage-wrap">
           <canvas id="editor"></canvas>
-          <div id="edit-caption" class="stage-caption">上が舞台奥 ／ 下が客席側。数字はバミ（センターが0）。人をドラッグで動かせます。人をつかんでいる間だけ、半透明の丸で1つ前のフォーメーションが出ます。左が上手（かみて）、右が下手（しもて）です。下のベンチに人をドラッグすると、そのフォーメーションではお休み（3Dでは下手の袖で待機）になります。</div>
+          <div class="formation-bar">
+            <div id="formation-tabs" class="cards"></div>
+            <button id="formation-add" type="button" class="add-card"><span class="fc-plus">＋</span><span class="fc-info">追加</span></button>
+          </div>
         </div>
       </section>
 

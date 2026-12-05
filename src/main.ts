@@ -232,11 +232,46 @@ const ppm = () => cssW / stageW() // 1メートルあたりのpx
 // 人の丸の半径（px）：マス幅に比例させる（最小7・最大30）。スマホではマス内に収まり、PCでは少し大きくなる
 const personR = (cellPx: number) => Math.min(30, Math.max(7, cellPx * 0.3))
 
+// ===== ステージ表示のズーム（ピンチ／ホイール／パン） =====
+// 画面px = 基準px × viewScale + (viewTX, viewTY)。ベンチ帯には適用しない。
+let viewScale = 1
+let viewTX = 0
+let viewTY = 0
+const VIEW_MAX = 4
+
+function clampView() {
+  viewScale = clamp(viewScale, 1, VIEW_MAX)
+  viewTX = clamp(viewTX, Math.min(0, cssW * (1 - viewScale)), 0)
+  viewTY = clamp(viewTY, Math.min(0, stagePxH * (1 - viewScale)), 0)
+}
+
+// 画面上の点（px, py）を動かさずに倍率を変える
+function zoomAt(px: number, py: number, next: number) {
+  const bx = (px - viewTX) / viewScale
+  const by = (py - viewTY) / viewScale
+  viewScale = clamp(next, 1, VIEW_MAX)
+  viewTX = px - bx * viewScale
+  viewTY = py - by * viewScale
+  clampView()
+}
+
+function resetView() {
+  viewScale = 1
+  viewTX = 0
+  viewTY = 0
+}
+
 function toPx(p: Pos) {
-  return { px: (p.x + stageW() / 2) * ppm(), py: (p.z + stageD() / 2) * ppm() }
+  return {
+    px: (p.x + stageW() / 2) * ppm() * viewScale + viewTX,
+    py: (p.z + stageD() / 2) * ppm() * viewScale + viewTY,
+  }
 }
 function toStage(px: number, py: number): Pos {
-  return { x: px / ppm() - stageW() / 2, z: py / ppm() - stageD() / 2 }
+  return {
+    x: (px - viewTX) / (ppm() * viewScale) - stageW() / 2,
+    z: (py - viewTY) / (ppm() * viewScale) - stageD() / 2,
+  }
 }
 
 // ベンチに入っている人の置き場所（左から詰めて並べる）
@@ -258,10 +293,17 @@ function drawEditor() {
   editorCanvas.height = Math.round(cssH * dpr)
   editorCanvas.style.height = `${cssH}px`
   ectx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  clampView()
 
   // 舞台
   ectx.fillStyle = '#20242e'
   ectx.fillRect(0, 0, cssW, cssH)
+
+  // ズームした舞台がベンチ帯にはみ出さないよう、舞台の矩形でクリップする
+  ectx.save()
+  ectx.beginPath()
+  ectx.rect(0, 0, cssW, stagePxH)
+  ectx.clip()
 
   // グリッド（バミ間隔ごと）
   const sp = spacingM()
@@ -319,12 +361,14 @@ function drawEditor() {
   ectx.moveTo(c.px, 0)
   ectx.lineTo(c.px, stagePxH)
   ectx.stroke()
-  // 客席側の縁
+  // 客席側の縁（ズーム時は舞台の手前の辺の位置に付いていく）
+  const frontY = toPx({ x: 0, z: halfD }).py
+  const backY = toPx({ x: 0, z: -halfD }).py
   ectx.strokeStyle = 'rgba(255,255,255,0.5)'
   ectx.lineWidth = 3
   ectx.beginPath()
-  ectx.moveTo(0, stagePxH - 1)
-  ectx.lineTo(cssW, stagePxH - 1)
+  ectx.moveTo(0, frontY - 1)
+  ectx.lineTo(cssW, frontY - 1)
   ectx.stroke()
 
   // バミの数字（客席側の縁）
@@ -333,19 +377,22 @@ function drawEditor() {
   ectx.textAlign = 'center'
   for (let i = -activeSettings.maxX; i <= activeSettings.maxX; i++) {
     const { px } = toPx({ x: i * sp, z: 0 })
-    ectx.fillText(String(i), px, stagePxH - 6)
+    ectx.fillText(String(i), px, frontY - 6)
   }
   ectx.textAlign = 'left'
-  ectx.fillText('奥', 6, 14)
+  ectx.fillText('奥', 6, backY + 14)
   ectx.textAlign = 'right'
-  ectx.fillText('客席側', cssW - 6, stagePxH - 18)
+  ectx.fillText('客席側', cssW - 6, frontY - 18)
   // 上手・下手（客席から見て左が上手、右が下手）
   ectx.font = '13px sans-serif'
   ectx.fillStyle = 'rgba(255,255,255,0.5)'
   ectx.textAlign = 'left'
-  ectx.fillText('上手', 8, stagePxH / 2)
+  ectx.fillText('上手', 8, (frontY + backY) / 2)
   ectx.textAlign = 'right'
-  ectx.fillText('下手', cssW - 8, stagePxH / 2)
+  ectx.fillText('下手', cssW - 8, (frontY + backY) / 2)
+
+  // ここから先はベンチ帯（ズームのクリップは舞台だけに効かせる）
+  ectx.restore()
 
   // ベンチスペース（このフォーメーションでは出ない人の保管場所）
   ectx.fillStyle = '#14161c'
@@ -367,11 +414,17 @@ function drawEditor() {
   }
   ectx.textBaseline = 'alphabetic'
 
-  // 人の丸の大きさ（マス幅に比例。ベンチはスロット間隔46pxに収まるよう別途抑える）
-  const pr = personR(ppm() * spacingM())
+  // 人の丸の大きさ（画面上のマス幅に比例。ズーム時もマスに付いていく。ベンチはスロット間隔46pxに収まるよう別途抑える）
+  const pr = personR(ppm() * viewScale * spacingM())
   const pfont = `bold ${Math.round(pr * 1.1)}px sans-serif`
   const benchPr = Math.min(pr, 21)
   const benchPfont = `bold ${Math.round(benchPr * 1.1)}px sans-serif`
+
+  // ゴーストとダンサーは舞台の矩形の中だけに描く（ズームでベンチ帯に流れ込まないように）
+  ectx.save()
+  ectx.beginPath()
+  ectx.rect(0, 0, cssW, stagePxH)
+  ectx.clip()
 
   // 1つ前のフォーメーションを影（ゴースト）で表示する（人をつかんでいる間だけ）
   if (state.current > 0 && dragging >= 0) {
@@ -439,6 +492,8 @@ function drawEditor() {
     ectx.textBaseline = 'alphabetic'
   })
 
+  ectx.restore()
+
   // ベンチの人
   formation.forEach((_, i) => {
     if (!state.bench[state.current]?.[i]) return
@@ -488,14 +543,47 @@ function editorPos(e: PointerEvent): { px: number; py: number } {
   return { px: e.clientX - rect.left, py: e.clientY - rect.top }
 }
 
+// ===== ポインタ操作（ドラッグ配置／ピンチズーム／パン／ダブルタップ） =====
+const activePointers = new Map<number, { px: number; py: number }>()
+let pinchState: { d0: number; s0: number; bx: number; by: number } | null = null
+let panState: { sx: number; sy: number; tx0: number; ty0: number } | null = null
+let gestureLock = false // ピンチを始めたら、指が全部離れるまで配置ドラッグをしない
+let lastTap = { t: 0, px: 0, py: 0 }
+let lastDownHitDancer = false
+
 editorCanvas.addEventListener('pointerdown', (e) => {
   if (sharedMode) return // 共有リンクで見ている時は、人を動かせない
-  const { px, py } = editorPos(e)
+  const pos = editorPos(e)
+  try {
+    editorCanvas.setPointerCapture(e.pointerId)
+  } catch {
+    // キャプチャできなくても操作は続ける
+  }
+  activePointers.set(e.pointerId, pos)
+  if (activePointers.size === 2) {
+    // 2本目が触れたらピンチ開始。配置ドラッグは取り消す
+    dragging = -1
+    dragFromBench = false
+    panState = null
+    gestureLock = true
+    const [a, b] = [...activePointers.values()]
+    pinchState = {
+      d0: Math.max(1, Math.hypot(a.px - b.px, a.py - b.py)),
+      s0: viewScale,
+      bx: ((a.px + b.px) / 2 - viewTX) / viewScale,
+      by: ((a.py + b.py) / 2 - viewTY) / viewScale,
+    }
+    editorCanvas.style.cursor = 'grabbing'
+    drawEditor()
+    return
+  }
+  if (activePointers.size > 2 || gestureLock) return
+  const { px, py } = pos
   const formation = state.formations[state.current]
   dragging = -1
   dragFromBench = false
-  // 当たり判定はバミ間隔（px）の約0.45倍。最低22px・最大34pxに収める
-  const hitR = Math.min(34, Math.max(22, ppm() * spacingM() * 0.45))
+  // 当たり判定は画面上のバミ間隔（px）の約0.45倍。最低22px・最大34pxに収める
+  const hitR = Math.min(34, Math.max(22, ppm() * viewScale * spacingM() * 0.45))
   // ベンチはスロット間隔46pxの半分（23px）を超えないよう抑える
   const benchHitR = Math.min(hitR, 22)
   // ベンチの人を先に判定する（半径内で中心が最も近い人を選ぶ）
@@ -524,25 +612,55 @@ editorCanvas.addEventListener('pointerdown', (e) => {
   }
   selectedDancer = dragging
   dragPoint = { px, py }
+  lastDownHitDancer = dragging >= 0
   if (dragging >= 0) {
-    editorCanvas.setPointerCapture(e.pointerId)
     editorCanvas.style.cursor = 'grabbing'
+  } else if (py <= stagePxH) {
+    // ステージの空き地：ダブルタップで等倍に戻す。それ以外はパンの開始点にする
+    const now = performance.now()
+    if (now - lastTap.t < 320 && Math.hypot(px - lastTap.px, py - lastTap.py) < 40) {
+      resetView()
+      lastTap = { t: 0, px: 0, py: 0 }
+    } else {
+      lastTap = { t: now, px, py }
+      if (viewScale > 1) panState = { sx: px, sy: py, tx0: viewTX, ty0: viewTY }
+    }
   }
   drawEditor()
 })
 
 editorCanvas.addEventListener('pointermove', (e) => {
-  if (dragging < 0) return
-  const { px, py } = editorPos(e)
-  dragPoint = { px, py }
-  if (!dragFromBench) {
-    const s = toStage(px, py)
-    state.formations[state.current][dragging] = {
-      x: clamp(snap(s.x), -stageW() / 2 + 0.3, stageW() / 2 - 0.3),
-      z: clamp(snap(s.z), -stageD() / 2 + 0.3, stageD() / 2 - 0.3),
-    }
+  if (activePointers.has(e.pointerId)) activePointers.set(e.pointerId, editorPos(e))
+  if (pinchState && activePointers.size >= 2) {
+    const [a, b] = [...activePointers.values()]
+    const d = Math.hypot(a.px - b.px, a.py - b.py)
+    viewScale = clamp(pinchState.s0 * (d / pinchState.d0), 1, VIEW_MAX)
+    viewTX = (a.px + b.px) / 2 - pinchState.bx * viewScale
+    viewTY = (a.py + b.py) / 2 - pinchState.by * viewScale
+    clampView()
+    drawEditor()
+    return
   }
-  drawEditor()
+  if (dragging >= 0) {
+    const { px, py } = editorPos(e)
+    dragPoint = { px, py }
+    if (!dragFromBench) {
+      const s = toStage(px, py)
+      state.formations[state.current][dragging] = {
+        x: clamp(snap(s.x), -stageW() / 2 + 0.3, stageW() / 2 - 0.3),
+        z: clamp(snap(s.z), -stageD() / 2 + 0.3, stageD() / 2 - 0.3),
+      }
+    }
+    drawEditor()
+    return
+  }
+  if (panState) {
+    const { px, py } = editorPos(e)
+    viewTX = panState.tx0 + (px - panState.sx)
+    viewTY = panState.ty0 + (py - panState.sy)
+    clampView()
+    drawEditor()
+  }
 })
 
 const endDrag = (e?: PointerEvent) => {
@@ -569,8 +687,44 @@ const endDrag = (e?: PointerEvent) => {
   editorCanvas.style.cursor = 'grab'
   drawEditor() // 離した瞬間に赤い線を消す
 }
-editorCanvas.addEventListener('pointerup', (e) => endDrag(e))
-editorCanvas.addEventListener('pointercancel', () => endDrag())
+const endPointer = (e: PointerEvent) => {
+  const wasPinch = pinchState !== null
+  activePointers.delete(e.pointerId)
+  if (activePointers.size < 2) pinchState = null
+  if (activePointers.size === 0) {
+    gestureLock = false
+    panState = null
+  }
+  if (wasPinch) {
+    // ピンチの指を離した時は、配置の確定はしない
+    editorCanvas.style.cursor = 'grab'
+    drawEditor()
+    return
+  }
+  endDrag(e)
+}
+editorCanvas.addEventListener('pointerup', endPointer)
+editorCanvas.addEventListener('pointercancel', endPointer)
+
+// デスクトップ：ホイールでポインタの位置を中心に拡大・縮小
+editorCanvas.addEventListener(
+  'wheel',
+  (e) => {
+    if (sharedMode) return
+    e.preventDefault()
+    const rect = editorCanvas.getBoundingClientRect()
+    zoomAt(e.clientX - rect.left, e.clientY - rect.top, viewScale * (e.deltaY < 0 ? 1.12 : 1 / 1.12))
+    drawEditor()
+  },
+  { passive: false },
+)
+
+// ダブルクリックでも等倍に戻す（人をつかんだ直後の誤爆は避ける）
+editorCanvas.addEventListener('dblclick', () => {
+  if (sharedMode || lastDownHitDancer) return
+  resetView()
+  drawEditor()
+})
 
 // ===== フォーメーション／人数の操作 =====
 function renderTabs() {
@@ -578,8 +732,15 @@ function renderTabs() {
   state.formations.forEach((_, i) => {
     const b = document.createElement('button')
     b.type = 'button'
-    b.textContent = String(i + 1)
+    b.className = 'fcard'
     if (i === state.current) b.classList.add('active')
+    const num = document.createElement('span')
+    num.className = 'fc-num'
+    num.textContent = String(i + 1)
+    const info = document.createElement('span')
+    info.className = 'fc-info'
+    info.textContent = `${state.durations[i] ?? 8}カウント`
+    b.append(num, info)
     b.addEventListener('click', () => {
       state.current = i
       selectedDancer = -1
@@ -731,9 +892,27 @@ $('preset-save').addEventListener('click', () => {
   renderCustomPresets()
 })
 
-// ===== 設定（☰メニュー） =====
+// ===== メニュー（☰）と設定 =====
 const menuBtn = $<HTMLButtonElement>('menu-btn')
+const menuPanel = $('menu-panel')
+const menuOverlay = $('menu-overlay')
 const settingsPanel = $('settings-panel')
+
+function setMenu(open: boolean) {
+  menuPanel.hidden = !open
+  menuOverlay.hidden = !open
+}
+
+menuBtn.addEventListener('click', () => setMenu(menuPanel.hidden))
+$('menu-close').addEventListener('click', () => setMenu(false))
+menuOverlay.addEventListener('click', () => setMenu(false))
+$('settings-open').addEventListener('click', () => {
+  setMenu(false)
+  settingsPanel.hidden = false
+})
+$('settings-close').addEventListener('click', () => {
+  settingsPanel.hidden = true
+})
 const setBamiX = $<HTMLInputElement>('set-bami-x')
 const setBamiZ = $<HTMLInputElement>('set-bami-z')
 const setShowNumbers = $<HTMLInputElement>('set-show-numbers')
@@ -743,10 +922,6 @@ function syncSettingsInputs() {
   setBamiZ.value = String(state.settings.maxZ)
   setShowNumbers.checked = state.settings.showNumbers3d
 }
-
-menuBtn.addEventListener('click', () => {
-  settingsPanel.hidden = !settingsPanel.hidden
-})
 
 function applySettings() {
   state.settings.maxX = clamp(Math.round(Number(setBamiX.value) || 6), 1, 15)
@@ -1645,6 +1820,7 @@ document.querySelectorAll<HTMLButtonElement>('.cam').forEach((b) => {
 // ===== モード切り替え =====
 let viewerBuilt = false
 function setMode(view: boolean) {
+  setMenu(false)
   if (hasAudio && !audio.paused) audio.pause()
   playing = false
   playBtn.textContent = '▶ 再生'
@@ -1769,6 +1945,7 @@ function enterSharedMode(data: ProjectData) {
   const modeSwitch = document.querySelector('.mode-switch') as HTMLElement | null
   if (modeSwitch) modeSwitch.style.display = 'none'
   menuBtn.style.display = 'none'
+  setMenu(false)
   settingsPanel.hidden = true
   sharedBanner.hidden = false
   renderTabs()
