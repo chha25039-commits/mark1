@@ -229,6 +229,8 @@ let cssH = 0
 let stagePxH = 0 // 舞台部分の高さ（px）。キャンバスの下部はベンチ
 const BENCH_H = 62 // ベンチスペースの高さ（px）
 const ppm = () => cssW / stageW() // 1メートルあたりのpx
+// 人の丸の半径（px）：マス幅に比例させる（最小7・最大30）。スマホではマス内に収まり、PCでは少し大きくなる
+const personR = (cellPx: number) => Math.min(30, Math.max(7, cellPx * 0.3))
 
 function toPx(p: Pos) {
   return { px: (p.x + stageW() / 2) * ppm(), py: (p.z + stageD() / 2) * ppm() }
@@ -365,6 +367,12 @@ function drawEditor() {
   }
   ectx.textBaseline = 'alphabetic'
 
+  // 人の丸の大きさ（マス幅に比例。ベンチはスロット間隔46pxに収まるよう別途抑える）
+  const pr = personR(ppm() * spacingM())
+  const pfont = `bold ${Math.round(pr * 1.1)}px sans-serif`
+  const benchPr = Math.min(pr, 21)
+  const benchPfont = `bold ${Math.round(benchPr * 1.1)}px sans-serif`
+
   // 1つ前のフォーメーションを影（ゴースト）で表示する（人をつかんでいる間だけ）
   if (state.current > 0 && dragging >= 0) {
     const prev = state.formations[state.current - 1]
@@ -391,7 +399,7 @@ function drawEditor() {
       if (state.bench[state.current - 1]?.[i]) return // 前のフォーメーションでベンチだった人は影も出さない
       const { px, py } = toPx(p)
       ectx.beginPath()
-      ectx.arc(px, py, 15, 0, Math.PI * 2)
+      ectx.arc(px, py, pr, 0, Math.PI * 2)
       ectx.globalAlpha = 0.22
       ectx.fillStyle = COLORS[i % COLORS.length]
       ectx.fill()
@@ -402,7 +410,7 @@ function drawEditor() {
       ectx.stroke()
       ectx.setLineDash([])
       ectx.fillStyle = 'rgba(255,255,255,0.55)'
-      ectx.font = 'bold 13px sans-serif'
+      ectx.font = pfont
       ectx.textAlign = 'center'
       ectx.textBaseline = 'middle'
       ectx.fillText(String(i + 1), px, py)
@@ -417,14 +425,14 @@ function drawEditor() {
     if (dragFromBench && i === dragging) return // ベンチからつかみ中はポインタ位置に描く
     const { px, py } = toPx(p)
     ectx.beginPath()
-    ectx.arc(px, py, 15, 0, Math.PI * 2)
+    ectx.arc(px, py, pr, 0, Math.PI * 2)
     ectx.fillStyle = COLORS[i % COLORS.length]
     ectx.fill()
     ectx.lineWidth = 2
     ectx.strokeStyle = i === selectedDancer ? '#fff' : 'rgba(0,0,0,0.35)'
     ectx.stroke()
     ectx.fillStyle = '#fff'
-    ectx.font = 'bold 13px sans-serif'
+    ectx.font = pfont
     ectx.textAlign = 'center'
     ectx.textBaseline = 'middle'
     ectx.fillText(String(i + 1), px, py)
@@ -438,14 +446,14 @@ function drawEditor() {
     const s = benchSlotPos(i)
     if (!s) return
     ectx.beginPath()
-    ectx.arc(s.px, s.py, 15, 0, Math.PI * 2)
+    ectx.arc(s.px, s.py, benchPr, 0, Math.PI * 2)
     ectx.fillStyle = COLORS[i % COLORS.length]
     ectx.fill()
     ectx.lineWidth = 2
     ectx.strokeStyle = 'rgba(0,0,0,0.35)'
     ectx.stroke()
     ectx.fillStyle = '#fff'
-    ectx.font = 'bold 13px sans-serif'
+    ectx.font = benchPfont
     ectx.textAlign = 'center'
     ectx.textBaseline = 'middle'
     ectx.fillText(String(i + 1), s.px, s.py)
@@ -455,14 +463,14 @@ function drawEditor() {
   // ベンチからつかんでいる人はポインタの位置に描く
   if (dragFromBench && dragging >= 0) {
     ectx.beginPath()
-    ectx.arc(dragPoint.px, dragPoint.py, 15, 0, Math.PI * 2)
+    ectx.arc(dragPoint.px, dragPoint.py, pr, 0, Math.PI * 2)
     ectx.fillStyle = COLORS[dragging % COLORS.length]
     ectx.fill()
     ectx.lineWidth = 2
     ectx.strokeStyle = '#fff'
     ectx.stroke()
     ectx.fillStyle = '#fff'
-    ectx.font = 'bold 13px sans-serif'
+    ectx.font = pfont
     ectx.textAlign = 'center'
     ectx.textBaseline = 'middle'
     ectx.fillText(String(dragging + 1), dragPoint.px, dragPoint.py)
@@ -929,6 +937,9 @@ function drawViewer2D() {
   viewer2dCanvas.style.height = `${h}px`
   vctx.setTransform(dpr, 0, 0, dpr, 0, 0)
   const px = (p: Pos) => ({ px: (p.x + stageW() / 2) * ppmV, py: (p.z + stageD() / 2) * ppmV })
+  // 人の丸の大きさ（配置画面と同じくマス幅に比例。ベンチはスロット間隔46pxに収める）
+  const prV = personR(ppmV * spacingM())
+  const benchPrV = Math.min(prV, 21)
 
   // 舞台（配置画面と同じ見た目）
   vctx.fillStyle = '#20242e'
@@ -1006,16 +1017,16 @@ function drawViewer2D() {
 
   // 人（舞台の上と、ベンチの中）
   const formation = state.formations[state.current] ?? []
-  const drawPerson = (cx: number, cy: number, i: number) => {
+  const drawPerson = (cx: number, cy: number, i: number, r: number) => {
     vctx.beginPath()
-    vctx.arc(cx, cy, 15, 0, Math.PI * 2)
+    vctx.arc(cx, cy, r, 0, Math.PI * 2)
     vctx.fillStyle = COLORS[i % COLORS.length]
     vctx.fill()
     vctx.lineWidth = 2
     vctx.strokeStyle = 'rgba(0,0,0,0.35)'
     vctx.stroke()
     vctx.fillStyle = '#fff'
-    vctx.font = 'bold 13px sans-serif'
+    vctx.font = `bold ${Math.round(r * 1.1)}px sans-serif`
     vctx.textAlign = 'center'
     vctx.textBaseline = 'middle'
     vctx.fillText(String(i + 1), cx, cy)
@@ -1024,12 +1035,12 @@ function drawViewer2D() {
   formation.forEach((p, i) => {
     if (benchRow[i]) return
     const q = px(p)
-    drawPerson(q.px, q.py, i)
+    drawPerson(q.px, q.py, i, prV)
   })
   let slot = 0
   formation.forEach((_, i) => {
     if (!benchRow[i]) return
-    drawPerson(92 + slot * 46, sH + BENCH_H / 2, i)
+    drawPerson(92 + slot * 46, sH + BENCH_H / 2, i, benchPrV)
     slot++
   })
 }
