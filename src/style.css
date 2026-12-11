@@ -28,24 +28,25 @@ header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
   gap: 8px;
-  padding: 10px 16px;
+  padding: 6px 12px;
   background: #14161d;
   border-bottom: 1px solid #262b38;
 }
 
 header h1 {
-  font-size: 18px;
+  font-size: 16px;
   margin: 0;
   font-weight: 700;
   letter-spacing: 0.04em;
 }
 
-.header-right {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+#menu-btn {
+  min-width: 44px;
+  min-height: 40px;
+  font-size: 20px;
+  line-height: 1;
+  padding: 6px 10px;
 }
 
 #settings-panel {
@@ -145,7 +146,7 @@ input[type="range"] {
 
 main {
   padding: 14px 16px 28px;
-  max-width: 980px;
+  max-width: 1200px;
   margin: 0 auto;
 }
 
@@ -260,4 +261,222 @@ button:hover {
   min-width: 36px;
   text-align: center;
   font-size: 14px;
+}
+
+#shared-banner {
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+
+.shared-text {
+  margin: 0 0 10px;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.shared-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 閲覧モード内の見方切り替え（3D／2D） */
+#view-mode-3d.active,
+#view-mode-2d.active {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
+  font-weight: 700;
+}
+
+.viewer-tabs-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+#viewer-2d {
+  width: 100%;
+  display: block;
+  border-radius: 6px;
+}
+
+/* ===== メニューパネル（右から出る） ===== */
+#menu-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(4, 5, 9, 0.55);
+  z-index: 40;
+}
+
+#menu-panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  width: min(330px, 88vw);
+  height: 100dvh;
+  background: var(--surface);
+  border-left: 1px solid var(--border-strong);
+  z-index: 50;
+  overflow-y: auto;
+  padding: 12px 14px 24px;
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.45);
+  animation: menu-slide-in 0.18s ease-out;
+}
+
+@keyframes menu-slide-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0.4;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.menu-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.menu-title {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+#menu-close {
+  min-width: 40px;
+  min-height: 40px;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.menu-section {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.menu-section:last-child {
+  border-bottom: none;
+}
+
+.menu-section > .label {
+  display: block;
+  margin-bottom: 8px;
+}
+
+.menu-section .group + .group {
+  margin-top: 8px;
+}
+
+#menu-panel .mode-switch {
+  display: flex;
+  width: 100%;
+}
+
+#menu-panel .mode-btn {
+  flex: 1;
+}
+
+#menu-panel #project-select {
+  max-width: 150px;
+}
+
+#settings-open {
+  width: 100%;
+  margin-bottom: 10px;
+}
+
+/* ===== フォーメーションのカードバー（ステージ直下） ===== */
+.formation-bar {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+  margin-top: 10px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  -webkit-overflow-scrolling: touch;
+}
+
+#formation-tabs.cards {
+  display: flex;
+  gap: 8px;
+}
+
+.fcard {
+  min-width: 68px;
+  min-height: 52px;
+  padding: 7px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+.fcard .fc-num {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.fcard .fc-info {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.1;
+}
+
+.fcard.active {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
+}
+
+.fcard.active .fc-info {
+  color: var(--accent-text);
+}
+
+.add-card {
+  min-width: 68px;
+  min-height: 52px;
+  padding: 7px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  flex: 0 0 auto;
+  border-style: dashed;
+  color: var(--muted);
+}
+
+.add-card .fc-plus {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.add-card .fc-info {
+  font-size: 11px;
+  line-height: 1.1;
+}
+
+/* ===== 狭い画面では余白を詰めてステージを広くする ===== */
+@media (max-width: 600px) {
+  main {
+    padding: 8px 8px 16px;
+  }
+
+  .stage-wrap {
+    padding: 8px;
+  }
 }
