@@ -1491,8 +1491,11 @@ function applyPositions() {
     e = moveFrac * moveFrac * (3 - 2 * moveFrac) // 滑らかに（smoothstep）
   }
   dancerGroups.forEach((group, i) => {
-    const a = state.bench[fromIndex]?.[i] ? wingPos(i) : (from[i] ?? { x: 0, z: 0 })
-    const b = state.bench[index]?.[i] ? wingPos(i) : (to[i] ?? a)
+    const fromBench = Boolean(state.bench[fromIndex]?.[i])
+    const toBench = Boolean(state.bench[index]?.[i])
+    group.visible = !toBench || (!fromBench && local < travelCounts)
+    const a = fromBench ? wingPos(i) : (from[i] ?? { x: 0, z: 0 })
+    const b = toBench ? wingPos(i) : (to[i] ?? a)
     group.position.set(a.x + (b.x - a.x) * e, 0, a.z + (b.z - a.z) * e)
   })
   const nextNowLabel =
