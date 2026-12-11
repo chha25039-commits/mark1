@@ -1,16 +1,17 @@
 :root {
-  --bg: #101218;
-  --surface: #171a21;
-  --surface-2: #20242e;
-  --control: #232733;
-  --control-hover: #2b303f;
-  --border: #2c313f;
-  --border-strong: #3a4054;
-  --text: #eceef3;
-  --muted: #9aa1b1;
-  --faint: #6d7488;
-  --accent: #ffc53d;
-  --accent-text: #191a1e;
+  color-scheme: dark;
+  --bg: #111114;
+  --surface: #19191d;
+  --surface-2: #202024;
+  --control: #1c1c20;
+  --control-hover: #29292e;
+  --border: rgba(255, 255, 255, 0.12);
+  --border-strong: rgba(255, 255, 255, 0.12);
+  --text: #f5f5f5;
+  --muted: #b6b6ba;
+  --faint: #85858b;
+  --accent: #fff;
+  --accent-text: #111114;
 }
 
 * {
@@ -22,6 +23,7 @@ body {
   font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
   background: var(--bg);
   color: var(--text);
+  font-variant-numeric: tabular-nums;
 }
 
 header {
@@ -29,49 +31,61 @@ header {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 12px;
-  background: #14161d;
-  border-bottom: 1px solid #262b38;
+  min-height: 60px;
+  padding: 8px 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
 }
 
 header h1 {
-  font-size: 16px;
+  font-size: 24px;
   margin: 0;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  font-weight: 750;
+  letter-spacing: -0.035em;
 }
 
 #menu-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
   min-width: 44px;
-  min-height: 40px;
-  font-size: 20px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  background: #1c1e24;
+  color: #fff;
+  font-size: 22px;
+  font-weight: 700;
   line-height: 1;
-  padding: 6px 10px;
 }
 
 #settings-panel {
-  background: #14161d;
-  border-bottom: 1px solid #262b38;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
 }
 
 .settings-inner {
   max-width: 980px;
   margin: 0 auto;
-  padding: 14px 16px 18px;
+  padding: 16px;
 }
 
 .settings-inner h2 {
-  font-size: 13px;
-  margin: 0 0 10px;
-  color: var(--muted);
-  letter-spacing: 0.06em;
+  font-size: 17px;
+  font-weight: 700;
+  margin: 0 0 12px;
+  color: var(--text);
+  letter-spacing: 0;
 }
 
 .settings-grid {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 20px;
-  margin-bottom: 10px;
+  gap: 10px 16px;
+  margin-bottom: 12px;
   align-items: center;
 }
 
@@ -81,24 +95,39 @@ header h1 {
 
 input,
 select {
+  min-height: 42px;
   font-size: 14px;
-  padding: 6px 8px;
+  padding: 8px 14px;
   border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  background: #12141a;
+  border-radius: 999px;
+  background: #121215;
   color: var(--text);
 }
 
 input:focus,
 select:focus,
 button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline: 2px solid #fff;
+  outline-offset: 2px;
 }
 
 input[type="checkbox"],
 input[type="range"] {
-  accent-color: var(--accent);
+  accent-color: #fff;
+}
+
+input[type="number"],
+#dancer-count,
+#bpm-input,
+#len-input,
+#offset-input,
+#now-label,
+#count-label,
+#travel-label,
+.fcard .fc-num,
+.fcard .fc-info,
+.tabs button {
+  font-variant-numeric: tabular-nums;
 }
 
 #custom-presets {
@@ -108,8 +137,8 @@ input[type="range"] {
 }
 
 .preset-del {
-  padding: 6px 6px;
-  color: #ff9a9a;
+  padding: 6px 10px;
+  color: var(--muted);
 }
 
 #preset-name,
@@ -124,8 +153,8 @@ input[type="range"] {
 .mode-switch {
   display: flex;
   gap: 0;
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
   overflow: hidden;
 }
 
@@ -133,19 +162,21 @@ input[type="range"] {
   border: none;
   background: var(--control);
   color: var(--text);
-  padding: 8px 14px;
+  min-height: 44px;
+  padding: 9px 16px;
   font-size: 14px;
+  font-weight: 650;
   cursor: pointer;
 }
 
 .mode-btn.active {
-  background: var(--accent);
+  background: #fff;
   color: var(--accent-text);
   font-weight: 700;
 }
 
 main {
-  padding: 14px 16px 28px;
+  padding: 12px 14px 20px;
   max-width: 1200px;
   margin: 0 auto;
 }
@@ -153,9 +184,9 @@ main {
 .toolbar {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 20px;
+  gap: 10px 16px;
   align-items: center;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 
 .group {
@@ -166,18 +197,23 @@ main {
 }
 
 .label {
-  font-size: 12px;
-  color: var(--muted);
+  font-size: 14px;
+  color: var(--text);
+  font-weight: 700;
+  letter-spacing: 0.015em;
 }
 
 button {
+  min-height: 44px;
   font-size: 14px;
-  padding: 7px 12px;
+  padding: 9px 16px;
   border: 1px solid var(--border-strong);
-  border-radius: 8px;
+  border-radius: 999px;
   background: var(--control);
   color: var(--text);
   cursor: pointer;
+  touch-action: manipulation;
+  font-weight: 650;
 }
 
 button:hover {
@@ -190,17 +226,17 @@ button:hover {
 }
 
 .tabs button.active {
-  background: var(--accent);
-  color: var(--accent-text);
-  border-color: var(--accent);
+  background: #fff;
+  color: #111114;
+  border-color: #fff;
   font-weight: 700;
 }
 
 .stage-wrap {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 12px;
+  border-radius: 10px;
+  padding: 8px;
 }
 
 #editor {
@@ -213,10 +249,10 @@ button:hover {
 
 #viewer {
   width: 100%;
-  height: 480px;
+  height: clamp(260px, 56vh, 480px);
   border-radius: 6px;
   overflow: hidden;
-  background: #14161c;
+  background: #101013;
 }
 
 #viewer canvas {
@@ -227,20 +263,31 @@ button:hover {
   font-size: 12px;
   color: var(--muted);
   margin-top: 10px;
-  line-height: 1.6;
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+}
+
+#now-label,
+#count-label {
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 700;
 }
 
 .check {
-  font-size: 14px;
+  min-height: 40px;
+  font-size: 13px;
+  font-weight: 600;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
 }
 
 .hint {
   font-size: 12px;
   color: var(--faint);
-  line-height: 1.6;
+  line-height: 1.5;
+  letter-spacing: 0.01em;
 }
 
 #bpm-input,
@@ -263,18 +310,35 @@ button:hover {
   font-size: 14px;
 }
 
+#play-btn,
+#share-btn {
+  background: #fff;
+  color: #111114;
+  border-color: #fff;
+  font-weight: 700;
+}
+
+#play-btn:hover,
+#share-btn:hover {
+  background: #e8e8e8;
+}
+
+#count-label {
+  font-variant-numeric: tabular-nums;
+}
+
 #shared-banner {
   background: var(--surface);
-  border: 1px solid var(--accent);
-  border-radius: 12px;
-  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px;
   margin-bottom: 12px;
 }
 
 .shared-text {
-  margin: 0 0 10px;
-  font-size: 14px;
-  line-height: 1.7;
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 1.55;
 }
 
 .shared-actions {
@@ -286,9 +350,9 @@ button:hover {
 /* 閲覧モード内の見方切り替え（3D／2D） */
 #view-mode-3d.active,
 #view-mode-2d.active {
-  background: var(--accent);
-  color: var(--accent-text);
-  border-color: var(--accent);
+  background: #fff;
+  color: #111114;
+  border-color: #fff;
   font-weight: 700;
 }
 
@@ -297,7 +361,7 @@ button:hover {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 
 #viewer-2d {
@@ -310,7 +374,7 @@ button:hover {
 #menu-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(4, 5, 9, 0.55);
+  background: rgba(0, 0, 0, 0.62);
   z-index: 40;
 }
 
@@ -321,12 +385,12 @@ button:hover {
   width: min(330px, 88vw);
   height: 100dvh;
   background: var(--surface);
-  border-left: 1px solid var(--border-strong);
+  border-left: 1px solid var(--border);
+  border-radius: 10px 0 0 10px;
   z-index: 50;
   overflow-y: auto;
-  padding: 12px 14px 24px;
-  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.45);
-  animation: menu-slide-in 0.18s ease-out;
+  padding: 12px 14px 20px;
+  animation: menu-slide-in 0.14s ease-out;
 }
 
 @keyframes menu-slide-in {
@@ -348,15 +412,36 @@ button:hover {
 }
 
 .menu-title {
-  font-size: 15px;
+  font-size: 18px;
   font-weight: 700;
+  letter-spacing: 0.03em;
 }
 
 #menu-close {
-  min-width: 40px;
-  min-height: 40px;
-  font-size: 16px;
+  position: relative;
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 0;
   line-height: 1;
+}
+
+#menu-close::before,
+#menu-close::after {
+  content: "";
+  position: absolute;
+  width: 16px;
+  height: 1.5px;
+  background: currentColor;
+  left: 50%;
+  top: 50%;
+}
+
+#menu-close::before {
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+#menu-close::after {
+  transform: translate(-50%, -50%) rotate(-45deg);
 }
 
 .menu-section {
@@ -371,6 +456,7 @@ button:hover {
 .menu-section > .label {
   display: block;
   margin-bottom: 8px;
+  font-size: 15px;
 }
 
 .menu-section .group + .group {
@@ -384,6 +470,7 @@ button:hover {
 
 #menu-panel .mode-btn {
   flex: 1;
+  padding-inline: 8px;
 }
 
 #menu-panel #project-select {
@@ -392,7 +479,7 @@ button:hover {
 
 #settings-open {
   width: 100%;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 
 /* ===== フォーメーションのカードバー（ステージ直下） ===== */
@@ -400,10 +487,11 @@ button:hover {
   display: flex;
   gap: 8px;
   align-items: stretch;
-  margin-top: 10px;
+  margin-top: 8px;
   overflow-x: auto;
   padding-bottom: 2px;
   -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
 }
 
 #formation-tabs.cards {
@@ -412,9 +500,11 @@ button:hover {
 }
 
 .fcard {
-  min-width: 68px;
-  min-height: 52px;
-  padding: 7px 10px;
+  min-width: 76px;
+  min-height: 64px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -424,31 +514,33 @@ button:hover {
 }
 
 .fcard .fc-num {
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 700;
   line-height: 1.1;
 }
 
 .fcard .fc-info {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   line-height: 1.1;
+  letter-spacing: 0.015em;
 }
 
 .fcard.active {
-  background: var(--accent);
-  color: var(--accent-text);
-  border-color: var(--accent);
+  background: #242428;
+  color: #fff;
+  border: 3px solid #fff;
 }
 
 .fcard.active .fc-info {
-  color: var(--accent-text);
+  color: #d7d7da;
 }
 
 .add-card {
-  min-width: 68px;
-  min-height: 52px;
-  padding: 7px 10px;
+  min-width: 76px;
+  min-height: 64px;
+  padding: 8px 12px;
+  border-radius: 10px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -473,10 +565,22 @@ button:hover {
 /* ===== 狭い画面では余白を詰めてステージを広くする ===== */
 @media (max-width: 600px) {
   main {
-    padding: 8px 8px 16px;
+    padding: 6px 6px 12px;
   }
 
   .stage-wrap {
-    padding: 8px;
+    padding: 4px;
+  }
+
+  .toolbar {
+    gap: 6px;
+  }
+
+  .toolbar > .group {
+    gap: 5px;
+  }
+
+  #menu-panel {
+    width: min(330px, 92vw);
   }
 }
