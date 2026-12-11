@@ -248,9 +248,12 @@ function drawEditor() {
   cssW = w
   stagePxH = (w * stageD()) / stageW()
   cssH = stagePxH + BENCH_H
-  editorCanvas.width = Math.round(w * dpr)
-  editorCanvas.height = Math.round(cssH * dpr)
-  editorCanvas.style.height = `${cssH}px`
+  const pixelW = Math.round(w * dpr)
+  const pixelH = Math.round(cssH * dpr)
+  if (editorCanvas.width !== pixelW) editorCanvas.width = pixelW
+  if (editorCanvas.height !== pixelH) editorCanvas.height = pixelH
+  const heightStyle = `${cssH}px`
+  if (editorCanvas.style.height !== heightStyle) editorCanvas.style.height = heightStyle
   ectx.setTransform(dpr, 0, 0, dpr, 0, 0)
 
   // 舞台
@@ -342,7 +345,8 @@ function drawEditor() {
   ectx.fillText('下手', cssW - 8, stagePxH / 2)
 
   // ベンチスペース（このフォーメーションでは出ない人の保管場所）
-  ectx.fillStyle = '#14161c'
+  const draggingToBench = dragging >= 0 && !dragFromBench && dragPoint.py > stagePxH
+  ectx.fillStyle = draggingToBench ? '#232833' : '#14161c'
   ectx.fillRect(0, stagePxH, cssW, BENCH_H)
   ectx.strokeStyle = dragging >= 0 && !dragFromBench ? 'rgba(255,197,61,0.9)' : 'rgba(255,255,255,0.25)'
   ectx.lineWidth = dragging >= 0 && !dragFromBench ? 2 : 1
@@ -410,7 +414,7 @@ function drawEditor() {
   const formation = state.formations[state.current]
   formation.forEach((p, i) => {
     if (state.bench[state.current]?.[i]) return // ベンチの人は下のスペースに描く
-    if (dragFromBench && i === dragging) return // ベンチからつかみ中はポインタ位置に描く
+    if ((dragFromBench || draggingToBench) && i === dragging) return // つかんでいる人は必要に応じてポインタ位置に描く
     const { px, py } = toPx(p)
     ectx.beginPath()
     ectx.arc(px, py, 15, 0, Math.PI * 2)
@@ -448,8 +452,8 @@ function drawEditor() {
     ectx.textBaseline = 'alphabetic'
   })
 
-  // ベンチからつかんでいる人はポインタの位置に描く
-  if (dragFromBench && dragging >= 0) {
+  // ベンチへ移動中の人とベンチからつかんでいる人はポインタ位置に描く
+  if ((dragFromBench || draggingToBench) && dragging >= 0) {
     ectx.beginPath()
     ectx.arc(dragPoint.px, dragPoint.py, 15, 0, Math.PI * 2)
     ectx.fillStyle = COLORS[dragging % COLORS.length]
@@ -473,7 +477,10 @@ let dragPoint = { px: 0, py: 0 }
 
 function editorPos(e: PointerEvent): { px: number; py: number } {
   const rect = editorCanvas.getBoundingClientRect()
-  return { px: e.clientX - rect.left, py: e.clientY - rect.top }
+  return {
+    px: ((e.clientX - rect.left) * editorCanvas.clientWidth) / rect.width,
+    py: ((e.clientY - rect.top) * editorCanvas.clientHeight) / rect.height,
+  }
 }
 
 editorCanvas.addEventListener('pointerdown', (e) => {
@@ -903,11 +910,16 @@ let numberSprites: THREE.Sprite[] = []
 
 function applyNumberVisibility() {
   numberSprites.forEach((s) => (s.visible = state.settings.showNumbers3d))
+  needsRender = true
 }
 let playCount = 0 // 再生位置（カウント単位）
 let playing = false
 let lastTime = 0
 let exportingActive = false // 高速書き出し中（animate側の描画を止めるための印）
+let needsRender = true
+let lastNowLabel = ''
+let lastCountLabel = ''
+let lastScrubValue = ''
 
 function makeFloorTexture(): THREE.CanvasTexture {
   const W = stageW()
@@ -986,7 +998,7 @@ function makeNumberSprite(n: number, color: string): THREE.Sprite {
 
 function buildViewer() {
   renderer = new THREE.WebGLRenderer({ antialias: true })
-  renderer.setPixelRatio(window.devicePixelRatio || 1)
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
   viewerEl.appendChild(renderer.domElement)
 
   scene = new THREE.Scene()
@@ -1000,6 +1012,9 @@ function buildViewer() {
   controls.maxPolarAngle = Math.PI * 0.55
   controls.minDistance = 3
   controls.maxDistance = 30
+  controls.addEventListener('change', () => {
+    needsRender = true
+  })
 
   scene.add(new THREE.HemisphereLight(0xffffff, 0x334, 0.9))
   const dir = new THREE.DirectionalLight(0xffffff, 1.6)
@@ -1094,6 +1109,7 @@ const wingPos = (i: number): Pos => ({
 })
 
 function applyPositions() {
+  needsRender = true
   const total = totalCounts()
   const c = clamp(playCount, 0, total)
   const { index, local } = blockAt(c)
@@ -1113,16 +1129,28 @@ function applyPositions() {
     const b = state.bench[index]?.[i] ? wingPos(i) : (to[i] ?? a)
     group.position.set(a.x + (b.x - a.x) * e, 0, a.z + (b.z - a.z) * e)
   })
-  if (index === 0 || local >= travelCounts) {
-    nowLabel.textContent = `フォーメーション${index + 1}`
-  } else {
-    nowLabel.textContent = `フォーメーション${index} → ${index + 1}`
+  const nextNowLabel =
+    index === 0 || local >= travelCounts
+      ? `フォーメーション${index + 1}`
+      : `フォーメーション${index} → ${index + 1}`
+  if (nextNowLabel !== lastNowLabel) {
+    nowLabel.textContent = nextNowLabel
+    lastNowLabel = nextNowLabel
   }
-  countLabel.textContent = `${Math.floor(c) + 1}カウント目`
+  const nextCountLabel = `${Math.floor(c) + 1}カウント目`
+  if (nextCountLabel !== lastCountLabel) {
+    countLabel.textContent = nextCountLabel
+    lastCountLabel = nextCountLabel
+  }
+  let nextScrubValue: string
   if (hasAudio && audio.duration > 0) {
-    scrub.value = String(Math.round((audio.currentTime / audio.duration) * 1000))
+    nextScrubValue = String(Math.round((audio.currentTime / audio.duration) * 1000))
   } else {
-    scrub.value = String(Math.round((c / Math.max(1, total)) * 1000))
+    nextScrubValue = String(Math.round((c / Math.max(1, total)) * 1000))
+  }
+  if (nextScrubValue !== lastScrubValue || scrub.value !== nextScrubValue) {
+    scrub.value = nextScrubValue
+    lastScrubValue = nextScrubValue
   }
 }
 
@@ -1151,7 +1179,10 @@ function animate(now: number) {
   }
   controls?.update()
   if (recordingActive && !playing) stopRecording()
-  if (renderer && scene && camera) renderer.render(scene, camera)
+  if (renderer && scene && camera && (needsRender || playing || recordingActive)) {
+    renderer.render(scene, camera)
+    needsRender = false
+  }
 }
 
 function resizeViewer() {
@@ -1162,6 +1193,7 @@ function resizeViewer() {
   renderer.setSize(w, h)
   camera.aspect = w / h
   camera.updateProjectionMatrix()
+  needsRender = true
 }
 
 playBtn.addEventListener('click', () => {
